@@ -79,5 +79,7 @@ Hardware details: [docs/hardware.md](docs/hardware.md)
 
 Built on [msm8953-mainline/linux](https://github.com/msm8953-mainline/linux),
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) and [Debian](https://www.debian.org).
-The kernel (GPL-2.0), lk2nd and the Debian packages keep their own licenses. The sources for the
+The scripts and documentation in this repository are under the [MIT license](LICENSE). This does not
+cover `kernel/` (GPL-2.0, individual files as marked) and `lk2nd/` (license of lk2nd). The kernel,
+lk2nd and the Debian packages in the released images keep their own licenses. The sources for the
 released images are the upstream commits named above plus the patches in this repository.
