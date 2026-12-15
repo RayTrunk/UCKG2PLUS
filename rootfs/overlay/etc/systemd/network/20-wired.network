@@ -1,5 +1,7 @@
 [Match]
 Type=ether
+# only real network cards, not the virtual ones of Docker
+Kind=!*
 
 [Network]
 DHCP=yes

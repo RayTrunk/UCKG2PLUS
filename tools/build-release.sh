@@ -12,6 +12,9 @@ CMDLINE="console=ttyMSM0,115200n8 earlycon root=PARTLABEL=appdata rootwait rw"
 LK2ND_MAX=$((512 * 1024))	# lk2nd expects the Linux image right behind
 
 [ "$(stat -c %s "$LK2ND")" -le $LK2ND_MAX ] || { echo "lk2nd is larger than 512 KiB"; exit 1; }
+# lk2nd puts the device tree 52 MiB behind the start of the unpacked kernel (image_size in its header)
+[ "$(od -An -tu8 -j16 -N8 "$KERNEL/arch/arm64/boot/Image" | tr -d ' ')" -lt $((52 * 1024 * 1024)) ] ||
+	{ echo "The kernel is too large for the memory layout of lk2nd"; exit 1; }
 
 image() {	# output file, kernel parameters
 	python3 tools/mkboot.py "$KERNEL/arch/arm64/boot/Image.gz" \
