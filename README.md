@@ -60,6 +60,37 @@ you trust and do not leave the device in recovery mode.
 The recovery also has a web page (`http://IP`) for uploading the official firmware. This should
 restore the original system, but it has not been tested with this project.
 
+## Updates
+
+`sudo apt update && sudo apt full-upgrade` updates Debian, but **not the kernel**. The kernel is
+part of the releases of this project:
+
+```sh
+sudo cloudkey-update --check   # is there a newer kernel?
+sudo cloudkey-update           # install it, then: sudo reboot
+sudo cloudkey-update --rollback   # back to the previous kernel
+```
+
+The download is checked, the old kernel is saved and only the Linux image in the boot partition is
+replaced. Data, settings and lk2nd are kept. `cloudkey-update --help` shows more options.
+
+Systems installed from v0.1.0 do not have the command yet. Add it once:
+
+```sh
+sudo apt update && sudo apt install -y curl
+sudo curl -fLo /usr/local/sbin/cloudkey-update https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/cloudkey-update
+sudo chmod 755 /usr/local/sbin/cloudkey-update
+```
+
+If a new kernel does not start, boot into the recovery (see [Installation](#installation), steps 2
+and 3) and restore the previous one. Your data is kept:
+
+```sh
+mkdir -p /tmp/d && mount -t ext4 /dev/mmcblk0p47 /tmp/d
+dd if=/tmp/d/var/lib/cloudkey/boot-previous.img of=/dev/mmcblk0p42 bs=512k seek=1
+umount /tmp/d && sync && reboot
+```
+
 ## Building
 
 Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstrap` and `qemu-user`.
@@ -72,7 +103,8 @@ Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstr
 3. **Root filesystem:** `rootfs/build.sh` (optionally with your own `authorized_keys` file)
 4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
-`tests/test-installer.sh` checks the installer against simulated partitions.
+`tests/test-installer.sh` and `tests/test-update.sh` check installer and updater against simulated
+partitions.
 Hardware details: [docs/hardware.md](docs/hardware.md)
 
 ## Credits and licenses

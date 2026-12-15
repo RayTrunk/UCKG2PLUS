@@ -1,0 +1,135 @@
+#!/bin/bash
+# Updates the kernel of the UniFi Cloud Key Gen2 Plus. Debian itself is updated with apt.
+# Only the Linux image in the boot partition is replaced, lk2nd and all data are kept.
+set -euo pipefail
+
+URL="${CK_URL:-https://github.com/RayTrunk/UCKG2PLUS}"
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+BOOT="$R/dev/disk/by-partlabel/boot"
+DIR="$R/var/lib/cloudkey"
+PREV="$DIR/boot-previous.img"	# Linux image without lk2nd
+OFF=$((512 * 1024))		# lk2nd is in front of the Linux image
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-update [options]
+	  (none)      install the kernel of the latest release
+	  --check     only show whether there is a newer kernel
+	  --file IMG  install a local boot.img instead of downloading
+	  --rollback  go back to the previous kernel
+	  --battery | --no-battery
+	              use or disconnect the backup battery (default: as now)
+	  --force     write the image even if it is already installed
+	  -y, --yes   do not ask
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+MODE=update FILE="" YES="" FORCE="" IMG=boot.img
+grep -qw 'ck_gpio_battery.disconnect=1' "$R/proc/cmdline" && IMG=boot-nobatt.img
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--check) MODE=check ;;
+		--rollback) MODE=rollback ;;
+		--file) FILE="${2:-}"; [ -f "$FILE" ] || die "File not found: '$FILE'"; shift ;;
+		--battery) IMG=boot.img ;;
+		--no-battery) IMG=boot-nobatt.img ;;
+		--force) FORCE=1 ;;
+		-y|--yes) YES=1 ;;
+		-h|--help) usage; exit 0 ;;
+		*) usage >&2; exit 2 ;;
+	esac
+	shift
+done
+
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+tr '\0' '\n' < "$R/proc/device-tree/compatible" | grep -qx 'ubnt,uck-g2-plus' ||
+	die "This is not a Cloud Key Gen2 Plus"
+[ -e "$BOOT" ] || die "boot partition not found"
+mkdir -p "$DIR"
+exec 9> "$DIR/lock"
+flock -n 9 || die "Another update is running"
+NEW="$DIR/new.img"
+trap 'rm -f "$NEW" "$DIR/boot.part" "$DIR/boot-previous.tmp"' EXIT
+
+magic() { [ "$(dd if="$1" bs=1 skip="$2" count=8 status=none | tr -d '\0')" = 'ANDROID!' ]; }
+complete() {	# is the file at least as large as its header says?
+	local k
+	k=$(od -An -tu4 -j8 -N4 "$1" | tr -d ' ')	# kernel size, behind a 4 KiB header
+	[ "$k" -gt 0 ] && [ "$(stat -c %s "$1")" -ge $((4096 + k)) ]
+}
+version() {	# version string of the gzip compressed kernel in a Linux image
+	{ tail -c +4097 "$1" | gzip -dc 2>/dev/null || true; } |
+		{ grep -aom1 'Linux version [0-9][^ ]*' || true; } | cut -d' ' -f3
+}
+current() {	# is this Linux image already in the boot partition?
+	cmp -s -n "$(stat -c %s "$1")" "$1" <(tail -c +$((OFF + 1)) "$BOOT")
+}
+write() {	# write a Linux image behind lk2nd and read it back
+	dd if="$1" of="$BOOT" bs=512k seek=1 conv=notrunc,fsync status=none || return 1
+	[ -n "$R" ] || echo 3 > /proc/sys/vm/drop_caches
+	current "$1"
+}
+confirm() {
+	[ -z "$YES" ] || return 0
+	local a
+	read -rp "$1 [y/N] " a || true
+	[ "$a" = y ] || [ "$a" = Y ] || die "Aborted, nothing was changed"
+}
+get() { curl -fL --retry 3 --proto '=http,https' -sS -o "$2" "$1" || die "Download failed: $1"; }
+
+# --- Get the image into $NEW (without lk2nd) ---
+if [ $MODE = rollback ]; then
+	[ -s "$PREV" ] || die "There is no previous kernel"
+	cp "$PREV" "$NEW"
+else
+	if [ -n "$FILE" ]; then
+		SRC="$FILE"
+	else
+		command -v curl >/dev/null || die "curl is missing: sudo apt install curl"
+		TAG=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$URL/releases/latest") || die "Cannot reach $URL"
+		TAG="${TAG##*/}"
+		echo "Latest release: $TAG"
+		SUMS=$(curl -fsSL "$URL/releases/download/$TAG/SHA256SUMS") || die "Download failed: SHA256SUMS"
+		SUM=$(awk -v f="$IMG" '$2==f {print $1}' <<< "$SUMS")
+		[ "${#SUM}" = 64 ] || die "No checksum for $IMG in $TAG"
+		SRC="$DIR/boot.part"
+		get "$URL/releases/download/$TAG/$IMG" "$SRC"
+		[ "$(sha256sum < "$SRC" | cut -d' ' -f1)" = "$SUM" ] || die "Checksum mismatch: $IMG"
+	fi
+	magic "$SRC" 0 && magic "$SRC" $OFF || die "Not a Cloud Key boot image"
+	tail -c +$((OFF + 1)) "$SRC" > "$NEW"
+fi
+magic "$NEW" 0 || die "Not a Linux boot image"
+complete "$NEW" || die "The image is incomplete"
+VER=$(version "$NEW")
+[ -n "$VER" ] || die "The image does not contain a readable kernel"
+[ $(($(stat -c %s "$NEW") + OFF)) -le "$(blockdev --getsize64 "$BOOT" 2>/dev/null || stat -Lc %s "$BOOT")" ] ||
+	die "The image is too large"
+
+echo "Running kernel: $(uname -r)"
+echo "New kernel:     $VER"
+if current "$NEW" && [ -z "$FORCE" ]; then
+	echo "Already installed."
+	exit 0
+fi
+if [ $MODE = check ]; then
+	echo "An update is available: sudo cloudkey-update"
+	exit 0
+fi
+confirm "Write this kernel to the boot partition?"
+
+# --- Save the old image, then write ---
+tail -c +$((OFF + 1)) "$BOOT" > "$DIR/boot-previous.tmp"
+sync "$DIR/boot-previous.tmp"
+trap '' INT TERM HUP	# do not stop halfway
+if ! write "$NEW"; then
+	echo "Writing failed, restoring the old kernel ..." >&2
+	write "$DIR/boot-previous.tmp" || die "Restoring failed as well. Do NOT reboot, run the update again."
+	die "The old kernel was restored"
+fi
+# A repeated write of the same kernel must not replace the way back.
+cmp -s -n "$(stat -c %s "$NEW")" "$NEW" "$DIR/boot-previous.tmp" || mv "$DIR/boot-previous.tmp" "$PREV"
+sync
+echo "Done. The new kernel starts with the next reboot: sudo reboot"
+echo "To go back: sudo cloudkey-update --rollback"
