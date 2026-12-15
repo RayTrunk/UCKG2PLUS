@@ -1,0 +1,188 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Tue, 15 Dec 2026 10:08:22 +0100
+Subject: [PATCH] power: supply: Add Cloud Key Gen2 Plus backup battery driver
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/power/supply/Kconfig           |   7 ++
+ drivers/power/supply/Makefile          |   1 +
+ drivers/power/supply/ck-gpio-battery.c | 136 +++++++++++++++++++++++++
+ 3 files changed, 144 insertions(+)
+ create mode 100755 drivers/power/supply/ck-gpio-battery.c
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index e4f01e9e5..1f6b2b42c 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -578,6 +578,13 @@ config CHARGER_LP8788
+ 	help
+ 	  Say Y to enable support for the LP8788 linear charger.
+ 
++config BATTERY_CK_GPIO
++	tristate "UniFi Cloud Key Gen2 Plus backup battery"
++	depends on GPIOLIB && OF
++	help
++	  Say Y to enable support for the backup battery of the Ubiquiti
++	  UniFi Cloud Key Gen2 Plus, which is switched by two GPIOs.
++
+ config CHARGER_GPIO
+ 	tristate "GPIO charger"
+ 	depends on GPIOLIB || COMPILE_TEST
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index 255c086b0..f987a7085 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -79,6 +79,7 @@ obj-$(CONFIG_CHARGER_TWL4030)	+= twl4030_charger.o
+ obj-$(CONFIG_CHARGER_TWL6030)	+= twl6030_charger.o
+ obj-$(CONFIG_CHARGER_LP8727)	+= lp8727_charger.o
+ obj-$(CONFIG_CHARGER_LP8788)	+= lp8788-charger.o
++obj-$(CONFIG_BATTERY_CK_GPIO)	+= ck-gpio-battery.o
+ obj-$(CONFIG_CHARGER_GPIO)	+= gpio-charger.o
+ obj-$(CONFIG_CHARGER_MANAGER)	+= charger-manager.o
+ obj-$(CONFIG_CHARGER_LT3651)	+= lt3651-charger.o
+diff --git a/drivers/power/supply/ck-gpio-battery.c b/drivers/power/supply/ck-gpio-battery.c
+new file mode 100755
+index 000000000..4929ee791
+--- /dev/null
++++ b/drivers/power/supply/ck-gpio-battery.c
+@@ -0,0 +1,136 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Backup battery control for the Ubiquiti UniFi Cloud Key Gen2 Plus
++ *
++ * The battery is connected through an enable GPIO. While no external supply
++ * is online, a booster has to be switched on to run the board from it. The
++ * battery is disconnected again on halt and power off.
++ */
++
++#include <linux/gpio/consumer.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/power_supply.h>
++#include <linux/property.h>
++#include <linux/reboot.h>
++
++static bool disconnect;
++module_param(disconnect, bool, 0444);
++MODULE_PARM_DESC(disconnect, "Keep the battery disconnected (e.g. if it is defective)");
++
++struct ck_battery {
++	struct device *dev;
++	struct gpio_desc *enable;
++	struct gpio_desc *booster;
++	struct power_supply *psy;
++	struct notifier_block reboot_nb;
++};
++
++static const enum power_supply_property ck_battery_props[] = {
++	POWER_SUPPLY_PROP_SCOPE,
++};
++
++static int ck_battery_get_property(struct power_supply *psy,
++				   enum power_supply_property psp,
++				   union power_supply_propval *val)
++{
++	if (psp != POWER_SUPPLY_PROP_SCOPE)
++		return -EINVAL;
++
++	val->intval = POWER_SUPPLY_SCOPE_SYSTEM;
++	return 0;
++}
++
++static void ck_battery_update(struct ck_battery *bat, struct power_supply *psy)
++{
++	int supplied = power_supply_am_i_supplied(psy);
++
++	/* Negative: no supplier found (yet), leave the booster alone */
++	if (supplied < 0 || disconnect)
++		return;
++
++	gpiod_set_value_cansleep(bat->booster, !supplied);
++	dev_dbg(bat->dev, "external power: %d\n", supplied);
++}
++
++static void ck_battery_external_power_changed(struct power_supply *psy)
++{
++	ck_battery_update(power_supply_get_drvdata(psy), psy);
++}
++
++static const struct power_supply_desc ck_battery_desc = {
++	.name = "ck-backup-battery",
++	/* Not TYPE_BATTERY: neither charge level nor presence are known */
++	.type = POWER_SUPPLY_TYPE_UNKNOWN,
++	.properties = ck_battery_props,
++	.num_properties = ARRAY_SIZE(ck_battery_props),
++	.get_property = ck_battery_get_property,
++	.external_power_changed = ck_battery_external_power_changed,
++};
++
++static int ck_battery_reboot(struct notifier_block *nb, unsigned long action,
++			     void *data)
++{
++	struct ck_battery *bat = container_of(nb, struct ck_battery, reboot_nb);
++
++	if (action == SYS_HALT || action == SYS_POWER_OFF)
++		gpiod_set_value_cansleep(bat->enable, 0);
++
++	return NOTIFY_DONE;
++}
++
++static int ck_battery_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct power_supply_config cfg = {};
++	struct ck_battery *bat;
++
++	bat = devm_kzalloc(dev, sizeof(*bat), GFP_KERNEL);
++	if (!bat)
++		return -ENOMEM;
++
++	bat->dev = dev;
++
++	bat->booster = devm_gpiod_get(dev, "booster", GPIOD_OUT_LOW);
++	if (IS_ERR(bat->booster))
++		return dev_err_probe(dev, PTR_ERR(bat->booster), "booster GPIO\n");
++
++	bat->enable = devm_gpiod_get(dev, "enable",
++				     disconnect ? GPIOD_OUT_LOW : GPIOD_OUT_HIGH);
++	if (IS_ERR(bat->enable))
++		return dev_err_probe(dev, PTR_ERR(bat->enable), "enable GPIO\n");
++
++	cfg.drv_data = bat;
++	cfg.fwnode = dev_fwnode(dev);
++
++	bat->psy = devm_power_supply_register(dev, &ck_battery_desc, &cfg);
++	if (IS_ERR(bat->psy))
++		return dev_err_probe(dev, PTR_ERR(bat->psy), "power supply\n");
++
++	ck_battery_update(bat, bat->psy);
++
++	if (disconnect)
++		dev_info(dev, "battery kept disconnected\n");
++
++	bat->reboot_nb.notifier_call = ck_battery_reboot;
++	return devm_register_reboot_notifier(dev, &bat->reboot_nb);
++}
++
++static const struct of_device_id ck_battery_of_match[] = {
++	{ .compatible = "ubnt,ck-gpio-battery" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ck_battery_of_match);
++
++static struct platform_driver ck_battery_driver = {
++	.probe = ck_battery_probe,
++	.driver = {
++		.name = "ck-gpio-battery",
++		.of_match_table = ck_battery_of_match,
++	},
++};
++module_platform_driver(ck_battery_driver);
++
++MODULE_DESCRIPTION("UniFi Cloud Key Gen2 Plus backup battery driver");
++MODULE_LICENSE("GPL");
+-- 
+2.47.3
+

@@ -1,0 +1,7 @@
+[Unit]
+Description=Cloud Key clean shutdown on power loss
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/cloudkey-powerloss
+ExecStart=/usr/local/sbin/cloudkey-powerloss

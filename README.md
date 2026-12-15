@@ -1,0 +1,83 @@
+# Debian 13 with Linux 7.3 for the UniFi Cloud Key Gen2 Plus
+
+Plain Debian 13 "trixie" (arm64) with a mainline based 7.3 kernel for the Ubiquiti UCK-G2-PLUS,
+replacing UniFi OS. No serial adapter and no opening of the case required.
+
+Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your own risk.**
+
+## Status
+
+| Feature | Status |
+|---|---|
+| Ethernet, 2.5" SATA drive (UAS over USB 3) | works |
+| eMMC, CPU frequency scaling, serial console | works |
+| Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
+| PoE and USB-C power detection | PoE tested, USB-C untested |
+| Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
+| Front display, LEDs, TRIM | not supported |
+| Installer | tested on one device |
+
+## Installation
+
+> **This erases all data on the internal eMMC partition `appdata` and the current boot system.**
+> Back up everything you need first. A drive in the SATA bay is not touched.
+
+Only for the **Plus** model. The installer stops before writing anything if it finds another
+model or a locked bootloader.
+
+You need a computer in the same network, Python 3 and a telnet client (e.g. PuTTY).
+
+1. Download all files of the [latest release](../../releases/latest) into one folder and start a
+   web server there:
+
+   ```sh
+   python3 -m http.server 8000
+   ```
+
+   On Windows use `python` and allow access in the firewall prompt.
+2. Disconnect the Cloud Key from power. Hold the reset button, reconnect power and keep holding
+   until the recovery starts. The display shows the IP address (without DHCP: `192.168.1.30`).
+3. Connect to this address with telnet (port 23) and log in as `root` with the Ubiquiti default
+   password `ubnt`.
+4. Start the installer, replacing `PC-IP` with the address of your computer:
+
+   ```sh
+   wget -O /tmp/i http://PC-IP:8000/install.sh && sh /tmp/i http://PC-IP:8000
+   ```
+
+   If the backup battery is defective, append ` nobatt` to keep it disconnected.
+5. Choose a username and password, confirm with `YES` and wait for `DONE`. Then type `reboot`.
+6. Log in with `ssh USERNAME@IP`. The user may use `sudo`, `root` stays locked.
+
+If the installer prints `ERROR`, read the message before rebooting. The recovery is never
+overwritten, so you can always return to it and install again.
+
+Telnet and HTTP are not encrypted and the recovery password is public. Install only in a network
+you trust and do not leave the device in recovery mode.
+
+### Going back to UniFi OS
+
+The recovery also has a web page (`http://IP`) for uploading the official firmware. This should
+restore the original system, but it has not been tested with this project.
+
+## Building
+
+Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstrap` and `qemu-user`.
+
+1. **Kernel:** clone `kernel/UPSTREAM`, check out `kernel/BASE_COMMIT`, apply
+   `git am kernel/patches/*.patch`, copy `kernel/config` to `.config`, then run
+   `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image.gz qcom/apq8053-ubnt-uck-g2-plus.dtb`
+2. **lk2nd:** clone `lk2nd/UPSTREAM`, check out `lk2nd/BASE_COMMIT`, `git apply` the patch, then run
+   `make TOOLCHAIN_PREFIX=arm-none-eabi- LK2ND_QCDTBS="" lk2nd-msm8953`
+3. **Root filesystem:** `rootfs/build.sh` (optionally with your own `authorized_keys` file)
+4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
+
+`tests/test-installer.sh` checks the installer against simulated partitions.
+Hardware details: [docs/hardware.md](docs/hardware.md)
+
+## Credits and licenses
+
+Built on [msm8953-mainline/linux](https://github.com/msm8953-mainline/linux),
+[lk2nd](https://github.com/msm8916-mainline/lk2nd) and [Debian](https://www.debian.org).
+The kernel (GPL-2.0), lk2nd and the Debian packages keep their own licenses. The sources for the
+released images are the upstream commits named above plus the patches in this repository.

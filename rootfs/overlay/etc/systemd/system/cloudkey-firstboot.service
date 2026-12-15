@@ -1,0 +1,13 @@
+[Unit]
+Description=Cloud Key first boot (SSH host keys, grow filesystem)
+ConditionPathExists=/etc/cloudkey-firstboot
+Before=ssh.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cloudkey-firstboot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

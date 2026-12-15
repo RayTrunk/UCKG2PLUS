@@ -1,0 +1,7 @@
+#!/bin/sh
+# If power came back during shutdown, reboot instead of staying off.
+[ "$1" = poweroff ] && [ -e /run/cloudkey-powerloss ] || exit 0
+for s in charger-poe charger-usbc; do
+	[ "$(cat /sys/class/power_supply/$s/online 2>/dev/null)" = 1 ] && exec systemctl reboot -ff
+done
+exit 0

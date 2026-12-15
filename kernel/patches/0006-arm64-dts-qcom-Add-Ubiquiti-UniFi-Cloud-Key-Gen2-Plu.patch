@@ -1,0 +1,410 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Tue, 15 Dec 2026 10:08:23 +0100
+Subject: [PATCH] arm64: dts: qcom: Add Ubiquiti UniFi Cloud Key Gen2 Plus
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/Makefile             |   1 +
+ .../dts/qcom/apq8053-ubnt-uck-g2-plus.dts     | 377 ++++++++++++++++++
+ 2 files changed, 378 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 61f6a49a4..63e99a77d 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -11,6 +11,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-sbc-usb-host.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8016-schneider-hmibsc.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8039-t2.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8053-lenovo-cd-18781y.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= apq8053-ubnt-uck-g2-plus.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8094-sony-xperia-kitakami-karin_windy.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8096-db820c.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= apq8096sg-db820c.dtb
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+new file mode 100644
+index 000000000..dedba0b65
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -0,0 +1,377 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Ubiquiti UniFi Cloud Key Gen2 Plus (UCK-G2-PLUS)
++ *
++ * SoC:   Qualcomm APQ8053 (MSM8953 family), 8x Cortex-A53
++ * PMIC:  PM8953 + PMI8950
++ * RAM:   3 GB, eMMC: 32 GB
++ *
++ * Ethernet (AX88179) and SATA (ASM1153) sit behind an internal TI USB3 hub.
++ * Display (sp8110 SPI), LEDs (lp5562) and rack controller are not modelled yet.
++ */
++/dts-v1/;
++
++#include <dt-bindings/arm/qcom,ids.h>
++#include <dt-bindings/gpio/gpio.h>
++#include "msm8953.dtsi"
++#include "pm8953.dtsi"
++#include "pmi8950.dtsi"
++
++/ {
++	model = "Ubiquiti UniFi Cloud Key Gen2 Plus";
++	compatible = "ubnt,uck-g2-plus", "qcom,apq8053", "qcom,msm8953";
++	chassis-type = "embedded";
++
++	/* Must match what the Ubiquiti LK bootloader reports so the
++	 * appended DTB is selected: stock msm-id 0x130, board-id <0xfa 0x2>.
++	 */
++	qcom,msm-id = <QCOM_ID_APQ8053 0>;
++	qcom,board-id = <0xfa 0x2>;
++
++	aliases {
++		serial0 = &uart_0;
++		mmc0 = &sdhc_1;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++
++	/* Small backup battery (stock: fuji-300mah, fastchg 300 mA, iterm 100 mA) */
++	battery: battery {
++		compatible = "simple-battery";
++		device-chemistry = "lithium-ion-polymer";
++		charge-full-design-microamp-hours = <300000>;
++		voltage-min-design-microvolt = <3400000>;
++		voltage-max-design-microvolt = <4200000>;
++		constant-charge-current-max-microamp = <300000>;
++		charge-term-current-microamp = <100000>;
++		precharge-current-microamp = <100000>;
++	};
++
++	/* Stock "eldo2_8953": GPIO 50, always on; probably supplies the USB hub */
++	eldo2: eldo2-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "eldo2";
++		gpio = <&tlmm 50 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	/* From the recovery DTB "CloudKey Plus" (board-id 0xfa 0x00) */
++	txs0108e_oe: txs0108e-oe-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "txs0108e_oe";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		gpio = <&tlmm 125 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		startup-delay-us = <200>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	hdd_vbus: hdd-vbus-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "hdd_vbus";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&tlmm 101 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&txs0108e_oe>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	usb_vbus: usb-vbus-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "usb_vbus";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&tlmm 102 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&txs0108e_oe>;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	vph_pwr: vph-pwr-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "vph_pwr";
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
++	/* Power sources (stock: ubnt,ck-powersource "mains") */
++	poe: charger-poe {
++		compatible = "gpio-charger";
++		charger-type = "mains";
++		gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&poe_detect_default>;
++		pinctrl-names = "default";
++	};
++
++	/* Backup battery (stock: gpio-battery); booster only without external power */
++	backup-battery {
++		compatible = "ubnt,ck-gpio-battery";
++		enable-gpios = <&tlmm 104 GPIO_ACTIVE_HIGH>;
++		booster-gpios = <&tlmm 103 GPIO_ACTIVE_HIGH>;
++		power-supplies = <&poe>, <&usbc_power>;
++		pinctrl-0 = <&ext_batt_default>;
++		pinctrl-names = "default";
++	};
++
++	usbc_power: charger-usbc {
++		compatible = "gpio-charger";
++		charger-type = "usb-dcp";
++		gpios = <&tlmm 105 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&usb_plug_default>;
++		pinctrl-names = "default";
++	};
++};
++
++&rpm_requests {
++	regulators {
++		compatible = "qcom,rpm-pm8953-regulators";
++
++		vdd_s1-supply = <&vph_pwr>;
++		vdd_s2-supply = <&vph_pwr>;
++		vdd_s3-supply = <&vph_pwr>;
++		vdd_s4-supply = <&vph_pwr>;
++		vdd_s5-supply = <&vph_pwr>;
++		vdd_s6-supply = <&vph_pwr>;
++		vdd_s7-supply = <&vph_pwr>;
++		vdd_l1-supply = <&pm8953_s3>;
++		vdd_l2_l3-supply = <&pm8953_s3>;
++		vdd_l4_l5_l6_l7_l16_l19-supply = <&pm8953_s4>;
++		vdd_l8_l11_l12_l13_l14_l15-supply = <&vph_pwr>;
++		vdd_l9_l10_l17_l18_l22-supply = <&vph_pwr>;
++		vdd_l23-supply = <&pm8953_s3>;
++
++		pm8953_s1: s1 {
++			regulator-min-microvolt = <870000>;
++			regulator-max-microvolt = <1156000>;
++		};
++
++		pm8953_s3: s3 {
++			regulator-min-microvolt = <1224000>;
++			regulator-max-microvolt = <1224000>;
++		};
++
++		pm8953_s4: s4 {
++			regulator-min-microvolt = <1900000>;
++			regulator-max-microvolt = <2050000>;
++		};
++
++		pm8953_l1: l1 {
++			regulator-min-microvolt = <1000000>;
++			regulator-max-microvolt = <1100000>;
++		};
++
++		pm8953_l2: l2 {
++			regulator-min-microvolt = <975000>;
++			regulator-max-microvolt = <1225000>;
++			regulator-always-on;
++		};
++
++		pm8953_l3: l3 {
++			regulator-min-microvolt = <925000>;
++			regulator-max-microvolt = <925000>;
++		};
++
++		pm8953_l4: l4 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-always-on;
++		};
++
++		pm8953_l5: l5 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8953_l6: l6 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8953_l7: l7 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1900000>;
++		};
++
++		pm8953_l8: l8 {
++			regulator-min-microvolt = <2900000>;
++			regulator-max-microvolt = <2900000>;
++		};
++
++		pm8953_l9: l9 {
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		pm8953_l10: l10 {
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		pm8953_l11: l11 {
++			regulator-min-microvolt = <2950000>;
++			regulator-max-microvolt = <2950000>;
++		};
++
++		pm8953_l12: l12 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <2950000>;
++		};
++
++		pm8953_l13: l13 {
++			regulator-min-microvolt = <3125000>;
++			regulator-max-microvolt = <3125000>;
++		};
++
++		pm8953_l16: l16 {
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++
++		pm8953_l17: l17 {
++			regulator-min-microvolt = <2850000>;
++			regulator-max-microvolt = <2850000>;
++		};
++
++		pm8953_l19: l19 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1350000>;
++		};
++
++		pm8953_l22: l22 {
++			regulator-always-on;
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2850000>;
++		};
++
++		pm8953_l23: l23 {
++			regulator-min-microvolt = <975000>;
++			regulator-max-microvolt = <1225000>;
++		};
++	};
++};
++
++/* eMMC (32 GB) */
++&sdhc_1 {
++	vmmc-supply = <&pm8953_l8>;
++	vqmmc-supply = <&pm8953_l5>;
++
++	status = "okay";
++};
++
++/* Debug/console UART on header J22 -> ttyMSM0 */
++&uart_0 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart_console_active>;
++
++	status = "okay";
++};
++
++&usb3_phy {
++	vdda-phy-supply = <&pm8953_l3>;
++	vdda-pll-supply = <&pm8953_l7>;
++
++	status = "okay";
++};
++
++&hsusb_phy {
++	vdd-supply = <&pm8953_l3>;
++	vdda-pll-supply = <&pm8953_l7>;
++	vdda-phy-dpdm-supply = <&pm8953_l13>;
++
++	status = "okay";
++};
++
++/*
++ * The single dwc3 controller is hard-wired to an internal TI USB3 hub
++ * which fans out to the AX88179 gigabit ethernet and the ASM1153
++ * USB-SATA bridge. Force host mode (base defaults to peripheral).
++ */
++&usb3 {
++	dr_mode = "host";
++	/delete-property/ usb-role-switch;
++	/delete-property/ role-switch-default-mode;
++
++	/* Ethernet and SATA are SuperSpeed devices behind the TI hub */
++	phys = <&hsusb_phy>, <&usb3_phy>;
++	phy-names = "usb2-phy", "usb3-phy";
++	maximum-speed = "super-speed";
++	/delete-property/ qcom,select-utmi-as-pipe-clk;
++	snps,dis_u3_susphy_quirk;
++
++	status = "okay";
++};
++
++
++/*
++ * PMI8950 charger for the backup battery; as in stock, the OTG boost
++ * supplies the ports of the internal USB hub.
++ */
++&pmi8950_smbcharger {
++	monitored-battery = <&battery>;
++	status = "okay";
++
++	/* Stock: vbus_dwc3-supply = smbcharger OTG, on in host mode */
++	otg-vbus {
++		regulator-name = "otg-vbus";
++		regulator-always-on;
++		regulator-boot-on;
++	};
++};
++
++&tlmm {
++	/* Locked by TrustZone; even the stock kernel crashes when reading GPIO 0 */
++	gpio-reserved-ranges = <0 4>, <16 4>, <96 4>, <111 1>, <126 1>, <135 4>;
++
++	/* Fixed levels as in the stock DTB "CloudKey Plus" */
++	/* SS mux (stock: qpnp-typec ssmux-gpio) */
++	ssmux-hog {
++		gpio-hog;
++		gpios = <139 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "usb_ssmux";
++	};
++
++	usbc-current-hog {
++		gpio-hog;
++		gpios = <48 GPIO_ACTIVE_HIGH>;
++		output-low;
++		line-name = "usbc_ext_current";
++	};
++
++	ext_batt_default: ext-batt-default-state {
++		pins = "gpio103", "gpio104";
++		function = "gpio";
++		drive-strength = <16>;
++		bias-disable;
++	};
++
++	poe_detect_default: poe-detect-default-state {
++		pins = "gpio94";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	usb_plug_default: usb-plug-default-state {
++		pins = "gpio105";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	usbc-ext-vbus-hog {
++		gpio-hog;
++		gpios = <118 GPIO_ACTIVE_LOW>;
++		output-high;
++		line-name = "usbc_ext_vbus_n";
++	};
++};
+-- 
+2.47.3
+

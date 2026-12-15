@@ -1,0 +1,52 @@
+# Hardware notes: UniFi Cloud Key Gen2 Plus (UCK-G2-PLUS)
+
+SoC APQ8053 (MSM8953), PMICs PM8953 and PMI8950. The correct stock DTB is in `recovery.img`
+("CloudKey Plus", board-id `<0xfa 0x00>`), not in `boot.img`.
+
+## Boot chain
+
+PBL → SBL1 → stock LK → lk2nd (start of `boot`) → Linux image (`boot` + 512 KiB).
+The stock LK cannot load the large mainline kernel itself, hence lk2nd.
+
+**Never write to** `sbl1`, `rpm`, `tz`, `devcfg`, `aboot` (and their `bak` copies) or `persist`.
+Leave `recovery` alone as well, it is the way back.
+
+## USB 3, Ethernet, SATA
+
+A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an ASM1153E
+(SATA, port 2) behind it.
+
+- The USB3 PHY (QMP, `0x78000`) is not supported by mainline, see patch 2.
+- TCSR `0x193f244` (VLS clamp): `0` = released, `1` = PHY clamped and the port stays in RxDetect.
+- Power: GPIO125 (level shifter), GPIO102 (USB), GPIO101 (SATA), GPIO50.
+- Measured with a SanDisk SSD PLUS 240 GB: up to 367 MB/s read, 114–157 MB/s write.
+- TRIM does not work: the bridge reports no UNMAP support (VPD B0: max unmap 0, B2 missing).
+  Do not force it.
+
+## GPIOs
+
+| GPIO | Function |
+|---|---|
+| 94 | PoE present (active low) → `charger-poe` |
+| 105 | USB-C power supply plugged (active low) → `charger-usbc` |
+| 100 | QuickCharge, unused |
+| 104 | Connect backup battery (high while running, low on power off) |
+| 103 | Battery booster (high only without external power) |
+| 139 | SS mux; the hog is probably not needed, not verified |
+| 35, 87, 10 | OLED (sp8110): reset, D/C, CS; no driver yet |
+
+Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the TLMM
+(`0x1000000`) with `devmem`**, even a read can reset the device.
+
+## Backup battery
+
+The behaviour was derived from the stock `gpio-battery` driver and reimplemented in patch 3.
+On the test device the battery does not bridge anything, not even with the stock GPIO levels;
+it is probably defective. **A real power loss is therefore untested**, only the trigger logic
+has been checked. Charge level and battery health are not measured.
+
+## Watchdog
+
+`qcom_wdt`, 30 s, fed by systemd (`RuntimeWatchdogSec=20s`). A reset under load was tested.
+The counter mostly stops while the CPUs are in deep sleep, so a hang with all cores asleep is
+not detected.

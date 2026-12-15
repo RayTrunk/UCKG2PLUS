@@ -1,0 +1,2 @@
+# Seconds without PoE and USB-C before the system shuts down
+DELAY=10

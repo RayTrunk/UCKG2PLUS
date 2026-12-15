@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Tue, 15 Dec 2026 10:08:22 +0100
+Subject: [PATCH] clk: qcom: gcc-msm8953: Add parent for the USB3 pipe clock
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/clk/qcom/gcc-msm8953.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/clk/qcom/gcc-msm8953.c b/drivers/clk/qcom/gcc-msm8953.c
+index c4ec9950a..8e74cc470 100644
+--- a/drivers/clk/qcom/gcc-msm8953.c
++++ b/drivers/clk/qcom/gcc-msm8953.c
+@@ -3713,6 +3713,11 @@ static struct clk_branch gcc_usb3_pipe_clk = {
+ 		.enable_mask = BIT(0),
+ 		.hw.init = &(struct clk_init_data) {
+ 			.name = "gcc_usb3_pipe_clk",
++			.parent_data = &(const struct clk_parent_data){
++				.fw_name = "usb3_pipe", .name = "usb3_phy_pipe_clk_src",
++			},
++			.num_parents = 1,
++			.flags = CLK_SET_RATE_PARENT,
+ 			.ops = &clk_branch2_ops,
+ 		}
+ 	}
+-- 
+2.47.3
+

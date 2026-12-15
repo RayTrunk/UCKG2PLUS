@@ -1,0 +1,190 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Tue, 15 Dec 2026 10:08:22 +0100
+Subject: [PATCH] phy: qcom-qmp-usb: Add MSM8953 USB3 PHY support
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/phy/qualcomm/phy-qcom-qmp-usb.c | 136 ++++++++++++++++++++++++
+ 1 file changed, 136 insertions(+)
+
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-usb.c b/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
+index b0790bcf0..b0240f648 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-usb.c
+@@ -1423,6 +1423,8 @@ struct qmp_usb {
+ 	void __iomem *pcs_misc;
+ 	void __iomem *pcs_usb;
+ 	void __iomem *tx;
++	void __iomem *vls_clamp;	/* optional TCSR, MSM8953 */
++	bool se_clk;			/* single-ended ref clock */
+ 	void __iomem *rx;
+ 
+ 	struct clk *pipe_clk;
+@@ -1596,6 +1598,111 @@ static const struct qmp_phy_cfg ipq9574_usb3phy_cfg = {
+ 	.regs			= qmp_v3_usb3phy_regs_layout,
+ };
+ 
++/* From the Ubiquiti stock DTB (msm-3.18, qcom,usb-ssphy-qmp), differential clock values */
++static const struct qmp_phy_init_tbl msm8953_usb3_serdes_tbl[] = {
++	QMP_PHY_INIT_CFG(0x0ac, 0x14),
++	QMP_PHY_INIT_CFG(0x034, 0x08),
++	QMP_PHY_INIT_CFG(0x174, 0x30),
++	QMP_PHY_INIT_CFG(0x03c, 0x06),
++	QMP_PHY_INIT_CFG(0x0b4, 0x00),
++	QMP_PHY_INIT_CFG(0x0b8, 0x08),
++	QMP_PHY_INIT_CFG(0x194, 0x06),
++	QMP_PHY_INIT_CFG(0x19c, 0x01),
++	QMP_PHY_INIT_CFG(0x178, 0x00),
++	QMP_PHY_INIT_CFG(0x0d0, 0x82),
++	QMP_PHY_INIT_CFG(0x0dc, 0x55),
++	QMP_PHY_INIT_CFG(0x0e0, 0x55),
++	QMP_PHY_INIT_CFG(0x0e4, 0x03),
++	QMP_PHY_INIT_CFG(0x078, 0x0b),
++	QMP_PHY_INIT_CFG(0x084, 0x16),
++	QMP_PHY_INIT_CFG(0x090, 0x28),
++	QMP_PHY_INIT_CFG(0x108, 0x80),
++	QMP_PHY_INIT_CFG(0x10c, 0x00),
++	QMP_PHY_INIT_CFG(0x184, 0x0a),
++	QMP_PHY_INIT_CFG(0x04c, 0x15),
++	QMP_PHY_INIT_CFG(0x050, 0x34),
++	QMP_PHY_INIT_CFG(0x054, 0x00),
++	QMP_PHY_INIT_CFG(0x0c8, 0x00),
++	QMP_PHY_INIT_CFG(0x18c, 0x00),
++	QMP_PHY_INIT_CFG(0x0cc, 0x00),
++	QMP_PHY_INIT_CFG(0x128, 0x00),
++	QMP_PHY_INIT_CFG(0x00c, 0x0a),
++	QMP_PHY_INIT_CFG(0x010, 0x01),
++	QMP_PHY_INIT_CFG(0x01c, 0x31),
++	QMP_PHY_INIT_CFG(0x020, 0x01),
++	QMP_PHY_INIT_CFG(0x014, 0x00),
++	QMP_PHY_INIT_CFG(0x018, 0x00),
++	QMP_PHY_INIT_CFG(0x024, 0xde),
++	QMP_PHY_INIT_CFG(0x028, 0x07),
++	QMP_PHY_INIT_CFG(0x048, 0x0f),
++	QMP_PHY_INIT_CFG(0x070, 0x0f),
++	QMP_PHY_INIT_CFG(0x100, 0x80),
++};
++
++static const struct qmp_phy_init_tbl msm8953_usb3_tx_tbl[] = {
++	QMP_PHY_INIT_CFG(0x068, 0x45),
++	QMP_PHY_INIT_CFG(0x0ac, 0x12),
++	QMP_PHY_INIT_CFG(0x094, 0x06),
++	QMP_PHY_INIT_CFG(0x054, 0x00),
++};
++
++static const struct qmp_phy_init_tbl msm8953_usb3_rx_tbl[] = {
++	QMP_PHY_INIT_CFG(0x040, 0x0b),
++	QMP_PHY_INIT_CFG(0x0d8, 0x02),
++	QMP_PHY_INIT_CFG(0x0dc, 0x6c),
++	QMP_PHY_INIT_CFG(0x0e0, 0xbb),
++	QMP_PHY_INIT_CFG(0x108, 0x77),
++	QMP_PHY_INIT_CFG(0x10c, 0x80),
++	QMP_PHY_INIT_CFG(0x114, 0x03),
++	QMP_PHY_INIT_CFG(0x11c, 0x16),
++	QMP_PHY_INIT_CFG(0x048, 0x75),
++	QMP_PHY_INIT_CFG(0x054, 0x00),
++	QMP_PHY_INIT_CFG(0x00c, 0x0a),
++	QMP_PHY_INIT_CFG(0x01c, 0x06),
++	QMP_PHY_INIT_CFG(0x110, 0x00),
++};
++
++static const struct qmp_phy_init_tbl msm8953_usb3_pcs_tbl[] = {
++	QMP_PHY_INIT_CFG(0x0c8, 0x83),
++	QMP_PHY_INIT_CFG(0x0c4, 0x02),
++	QMP_PHY_INIT_CFG(0x0cc, 0x09),
++	QMP_PHY_INIT_CFG(0x0d0, 0xa2),
++	QMP_PHY_INIT_CFG(0x0d4, 0x85),
++	QMP_PHY_INIT_CFG(0x080, 0xd1),
++	QMP_PHY_INIT_CFG(0x084, 0x1f),
++	QMP_PHY_INIT_CFG(0x088, 0x47),
++	QMP_PHY_INIT_CFG(0x00c, 0x9f),
++	QMP_PHY_INIT_CFG(0x024, 0x17),
++	QMP_PHY_INIT_CFG(0x028, 0x0f),
++	QMP_PHY_INIT_CFG(0x0b8, 0x75),
++	QMP_PHY_INIT_CFG(0x0bc, 0x13),
++	QMP_PHY_INIT_CFG(0x0b0, 0x86),
++	QMP_PHY_INIT_CFG(0x0a0, 0x04),
++	QMP_PHY_INIT_CFG(0x08c, 0x44),
++	QMP_PHY_INIT_CFG(0x070, 0xe7),
++	QMP_PHY_INIT_CFG(0x074, 0x03),
++	QMP_PHY_INIT_CFG(0x078, 0x40),
++	QMP_PHY_INIT_CFG(0x07c, 0x00),
++	QMP_PHY_INIT_CFG(0x1d8, 0x88),
++};
++
++static const struct qmp_phy_cfg msm8953_usb3phy_cfg = {
++	.offsets		= &qmp_usb_offsets_v3,
++
++	.serdes_tbl		= msm8953_usb3_serdes_tbl,
++	.serdes_tbl_num		= ARRAY_SIZE(msm8953_usb3_serdes_tbl),
++	.tx_tbl			= msm8953_usb3_tx_tbl,
++	.tx_tbl_num		= ARRAY_SIZE(msm8953_usb3_tx_tbl),
++	.rx_tbl			= msm8953_usb3_rx_tbl,
++	.rx_tbl_num		= ARRAY_SIZE(msm8953_usb3_rx_tbl),
++	.pcs_tbl		= msm8953_usb3_pcs_tbl,
++	.pcs_tbl_num		= ARRAY_SIZE(msm8953_usb3_pcs_tbl),
++	.vreg_list		= qmp_phy_vreg_l,
++	.num_vregs		= ARRAY_SIZE(qmp_phy_vreg_l),
++	.regs			= qmp_v3_usb3phy_regs_layout,
++	.has_pwrdn_delay	= true,
++};
++
+ static const struct qmp_phy_cfg msm8996_usb3phy_cfg = {
+ 	.offsets		= &qmp_usb_offsets_v3_msm8996,
+ 
+@@ -1946,8 +2053,14 @@ static int qmp_usb_power_on(struct phy *phy)
+ 	unsigned int val;
+ 	int ret;
+ 
++	if (qmp->vls_clamp)
++		writel(0, qmp->vls_clamp);	/* 0 releases the clamp */
++
+ 	qmp_usb_serdes_init(qmp);
+ 
++	if (qmp->se_clk)
++		writel(0x1a, qmp->serdes + 0x0ac);	/* SYSCLK_EN_SEL for single-ended clock */
++
+ 	ret = clk_prepare_enable(qmp->pipe_clk);
+ 	if (ret) {
+ 		dev_err(qmp->dev, "pipe_clk enable failed err=%d\n", ret);
+@@ -2366,6 +2479,26 @@ static int qmp_usb_parse_dt(struct qmp_usb *qmp)
+ 	qmp->tx = base + offs->tx;
+ 	qmp->rx = base + offs->rx;
+ 
++	/* MSM8953: TCSR registers for VLS clamp (reg 1) and clock scheme (reg 2) */
++	if (of_device_is_compatible(dev->of_node, "qcom,msm8953-qmp-usb3-phy")) {
++		struct resource *res;
++		void __iomem *sel;
++
++		res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
++		if (res)
++			qmp->vls_clamp = devm_ioremap(dev, res->start, resource_size(res));
++
++		res = platform_get_resource(pdev, IORESOURCE_MEM, 2);
++		if (res) {
++			sel = devm_ioremap(dev, res->start, resource_size(res));
++			if (sel) {
++				qmp->se_clk = readl(sel) & BIT(0);
++				dev_info(dev, "clk scheme 0x%x -> %s\n", readl(sel),
++					 qmp->se_clk ? "single-ended" : "differential");
++			}
++		}
++	}
++
+ 	ret = qmp_usb_clk_init(qmp);
+ 	if (ret)
+ 		return ret;
+@@ -2483,6 +2616,9 @@ static const struct of_device_id qmp_usb_of_match_table[] = {
+ 	}, {
+ 		.compatible = "qcom,ipq9574-qmp-usb3-phy",
+ 		.data = &ipq9574_usb3phy_cfg,
++	}, {
++		.compatible = "qcom,msm8953-qmp-usb3-phy",
++		.data = &msm8953_usb3phy_cfg,
+ 	}, {
+ 		.compatible = "qcom,msm8996-qmp-usb3-phy",
+ 		.data = &msm8996_usb3phy_cfg,
+-- 
+2.47.3
+

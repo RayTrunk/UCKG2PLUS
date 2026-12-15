@@ -1,0 +1,2 @@
+# PoE or USB-C lost: the service checks whether another source is left.
+ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="charger-poe|charger-usbc", ATTR{online}=="0", RUN+="/usr/bin/systemctl start --no-block cloudkey-powerloss.service"

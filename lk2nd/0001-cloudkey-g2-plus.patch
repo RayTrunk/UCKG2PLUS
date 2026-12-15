@@ -1,0 +1,44 @@
+diff --git a/lk2nd/device/dts/msm8953/apq8053-ubnt-uck-g2-plus.dts b/lk2nd/device/dts/msm8953/apq8053-ubnt-uck-g2-plus.dts
+new file mode 100644
+index 0000000..ce3f1db
+--- /dev/null
++++ b/lk2nd/device/dts/msm8953/apq8053-ubnt-uck-g2-plus.dts
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Ubiquiti UniFi Cloud Key Gen2 Plus (UCK-G2-PLUS), APQ8053.
++ *
++ * The Ubiquiti stock LK dislikes images with embedded QCDT, so lk2nd must be
++ * built with LK2ND_QCDTBS="" so this DTB is appended and selected by the stock
++ * bootloader. The device is unlocked and boots unsigned images, so unlike the
++ * Lenovo ThinkSmart View no AVB1 signing / EDL flashing is required.
++ *
++ * Stock LK reports device (304/0x00010001/0x000000fa/0):
++ *   msm-id 304 = APQ8053, board-id 0xfa, subtype 0.
++ */
++/dts-v1/;
++
++#include <skeleton64.dtsi>
++#include <lk2nd.dtsi>
++
++/ {
++	qcom,msm-id = <QCOM_ID_APQ8053 0>;
++	qcom,board-id = <0xfa 0>;
++};
++
++&lk2nd {
++	model = "Ubiquiti UniFi Cloud Key Gen2 Plus";
++	compatible = "ubnt,uck-g2-plus";
++};
+diff --git a/lk2nd/device/dts/msm8953/rules.mk b/lk2nd/device/dts/msm8953/rules.mk
+index 434b50c..08c35f4 100644
+--- a/lk2nd/device/dts/msm8953/rules.mk
++++ b/lk2nd/device/dts/msm8953/rules.mk
+@@ -2,6 +2,7 @@
+ LOCAL_DIR := $(GET_LOCAL_DIR)
+ 
+ ADTBS += \
++	$(LOCAL_DIR)/apq8053-ubnt-uck-g2-plus.dtb \
+ 	$(LOCAL_DIR)/apq8053-lenovo-cd-18781y.dtb \
+ 	$(LOCAL_DIR)/msm8953-asus-zenfone3.dtb \
+ 	$(LOCAL_DIR)/msm8953-flipkart-rimob.dtb \

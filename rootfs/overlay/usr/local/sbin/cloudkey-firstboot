@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs once on first boot: create per-device SSH host keys and grow / to the full partition.
+set -e
+ssh-keygen -A
+resize2fs "$(findmnt -no SOURCE /)" || true
+rm -f /etc/cloudkey-firstboot

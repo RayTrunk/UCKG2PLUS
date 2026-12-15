@@ -1,0 +1,13 @@
+# Built images, created by tools/build-release.sh
+/release/
+# Keys and device backups never belong in the repo
+authorized_keys
+id_*
+*.img
+*.img.gz
+*.ext4
+*.ext4.gz
+*.tar
+*.log
+*.bak
+__pycache__/
