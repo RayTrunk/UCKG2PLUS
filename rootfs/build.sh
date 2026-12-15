@@ -1,10 +1,14 @@
 #!/bin/bash
 # Builds a minimal Debian 13 (trixie) arm64 rootfs for the UniFi Cloud Key Gen2 Plus.
-# Usage: build.sh [authorized_keys file]   (without it the image contains no SSH key)
+# Usage: build.sh MODULES_TAR_GZ [authorized_keys file]   (without it the image contains no SSH key)
 set -euo pipefail
+MODULES=$(realpath "${1:?modules.tar.gz is missing}")
+KEYS="${2:+$(realpath "$2")}"
 cd "$(dirname "$0")"
-KEYS="${1:-}"
 rm -f rootfs.tar rootfs.ext4
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+gunzip -c "$MODULES" > "$TMP/modules.tar"
+chmod 755 "$TMP"
 # sync-in keeps the owner of the build user, but in the image root must own everything
 OVERLAY_FILES=$(cd overlay && find . -mindepth 1 -printf '/%P ')
 HOOKS=(
@@ -13,6 +17,8 @@ HOOKS=(
   --customize-hook="printf \"LABEL=rootfs\t/\text4\tdefaults,noatime\t0\t1\n\" > \"\$1/etc/fstab\""
   --customize-hook="sync-in overlay /"
   --customize-hook="chroot \"\$1\" chown -h root:root $OVERLAY_FILES"
+  --customize-hook="mkdir -p \"\$1/usr/lib/modules\""
+  --customize-hook="tar-in $TMP/modules.tar /usr/lib/modules"
   --customize-hook="rm -f \"\$1\"/etc/ssh/ssh_host_*"
   --customize-hook="touch \"\$1/etc/cloudkey-firstboot\""
   --customize-hook="chroot \"\$1\" systemctl enable systemd-networkd systemd-resolved systemd-timesyncd ssh cloudkey-firstboot"

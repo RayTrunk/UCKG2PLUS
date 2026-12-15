@@ -1,6 +1,6 @@
 #!/bin/bash
 # Assembles the installation files in release/ from kernel, lk2nd and rootfs.
-# Usage: tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4
+# Usage: tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4   (after tools/build-modules.sh)
 set -euo pipefail
 [ $# = 3 ] || { sed -n 2,3p "$0"; exit 1; }
 KERNEL=$(realpath "$1"); LK2ND=$(realpath "$2"); ROOTFS=$(realpath "$3")
@@ -16,6 +16,9 @@ LK2ND_MAX=$((512 * 1024))	# lk2nd expects the Linux image right behind
 [ "$(od -An -tu8 -j16 -N8 "$KERNEL/arch/arm64/boot/Image" | tr -d ' ')" -lt $((52 * 1024 * 1024)) ] ||
 	{ echo "The kernel is too large for the memory layout of lk2nd"; exit 1; }
 
+VER=$(cat "$KERNEL/include/config/kernel.release")
+tar -tzf "$OUT/modules.tar.gz" "$VER/modules.dep" > /dev/null || { echo "modules.tar.gz does not match the kernel"; exit 1; }
+
 image() {	# output file, kernel parameters
 	python3 tools/mkboot.py "$KERNEL/arch/arm64/boot/Image.gz" \
 		"$KERNEL/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dtb" "$TMP/linux.img" "$2" > /dev/null
@@ -30,7 +33,7 @@ gzip -9 -n -c "$ROOTFS" > "$OUT/rootfs.ext4.gz"
 cp installer/install.sh "$OUT/"
 
 cd "$OUT"
-sha256sum boot.img boot-nobatt.img rootfs.ext4.gz > SHA256SUMS
+sha256sum boot.img boot-nobatt.img modules.tar.gz rootfs.ext4.gz > SHA256SUMS
 echo "$(sha256sum < "$ROOTFS" | cut -d' ' -f1)  rootfs.ext4" >> SHA256SUMS
 for f in boot.img boot-nobatt.img; do echo "$f $(stat -c %s $f)"; done > SIZES
 echo "rootfs.ext4 $(stat -c %s "$ROOTFS")" >> SIZES

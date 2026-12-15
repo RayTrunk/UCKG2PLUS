@@ -11,9 +11,11 @@ linux() {	# file, version: Android header page, gzip kernel, trailing DTB
 open(sys.argv[1],"wb").write((b"ANDROID!"+struct.pack("<I",len(k))).ljust(4096,b"\0")+k)' "$1"
 }
 full() { { printf 'ANDROID!'; head -c $((OFF - 8)) /dev/urandom; cat "$1"; } > "$2"; }
-linux "$W/old" 7.3.0-old; linux "$W/new" 7.3.1-new; linux "$W/nob" 7.3.1-nob
+linux "$W/old" 7.3.0-old; linux "$W/new" 7.3.1-new; linux "$W/nob" 7.3.1-new
 full "$W/new" "$L/boot.img"; full "$W/nob" "$L/boot-nobatt.img"
-(cd "$L" && sha256sum boot.img boot-nobatt.img > SHA256SUMS)
+mods() { mkdir -p "$W/m/$1"; echo "$1" > "$W/m/$1/modules.dep"; tar -czf "$2" -C "$W/m" "$1"; }	# version, archive
+mods 7.3.1-new "$L/modules.tar.gz"; mods 7.3.9-other "$W/other.tar.gz"
+(cd "$L" && sha256sum boot.img boot-nobatt.img modules.tar.gz > SHA256SUMS)
 cat > "$W/srv.py" <<'P'
 import http.server,sys
 class H(http.server.SimpleHTTPRequestHandler):
@@ -40,6 +42,7 @@ device() {	# cmdline, compatible, partition size
 run() { CK_TESTROOT=$D CK_URL=http://127.0.0.1:$PORT bash "$U" "$@" > "$W/out" 2>&1 < "${IN:-/dev/null}"; RC=$?; }
 has() { cmp -s -n "$(stat -c %s "$W/$1")" "$W/$1" <(tail -c +$((OFF + 1)) "$B"); }
 lk2nd() { cmp -s -n $OFF "$B" "$D/orig"; }
+mod() { [ "$(cat "$D/usr/lib/modules/$1/modules.dep" 2>/dev/null)" = "$1" ]; }
 same() { cmp -s "$B" "$D/orig"; }
 ok() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1 (rc=$RC)"; tail -4 "$W/out"; FAIL=1; fi; }
 
@@ -47,6 +50,8 @@ device; run --check; ok "check reports an update and writes nothing" '[ $RC = 0 
 run; ok "without confirmation nothing is written" '[ $RC != 0 ] && same'
 run -y; ok "update writes the kernel and keeps lk2nd" '[ $RC = 0 ] && has new && lk2nd'
 ok "partition size unchanged" '[ $(stat -c %s $B) = $(stat -c %s $D/orig) ]'
+ok "modules of the new kernel are installed" 'mod 7.3.1-new && [ ! -e $D/usr/lib/modules/.new ]'
+rm -r "$D/usr/lib/modules/7.3.1-new"; run -y; ok "missing modules are added" '[ $RC = 0 ] && mod 7.3.1-new && has new'
 run -y; ok "second run: already installed" '[ $RC = 0 ] && grep -q "Already installed" $W/out'
 run -y --force; ok "force rewrites the same kernel" '[ $RC = 0 ] && grep -q Done $W/out && has new'
 run --rollback -y; ok "rollback still restores the old kernel exactly" '[ $RC = 0 ] && same'
@@ -54,10 +59,14 @@ run --rollback -y; ok "second rollback returns to the new kernel" '[ $RC = 0 ] &
 device "ck_gpio_battery.disconnect=1"; run -y; ok "disconnected battery stays disconnected" '[ $RC = 0 ] && has nob'
 device "ck_gpio_battery.disconnect=1"; run -y --battery; ok "--battery selects the normal image" '[ $RC = 0 ] && has new'
 device; run -y --file "$L/boot-nobatt.img"; ok "local file" '[ $RC = 0 ] && has nob && lk2nd'
+cp "$L/boot.img" "$W/boot.img"; device; run -y --file "$W/boot.img"; ok "local file without modules" '[ $RC = 0 ] && has new && grep -q "no modules" $W/out'
+device; mkdir -p "$D"/usr/lib/modules/{7.1.0-ck1,other}; run -y; ok "only outdated Cloud Key modules are removed" '[ ! -e $D/usr/lib/modules/7.1.0-ck1 ] && [ -d $D/usr/lib/modules/other ]'
 echo y > "$W/yes"; device; IN=$W/yes run; ok "interactive confirmation" '[ $RC = 0 ] && has new'
 no() { ok "$1" '[ $RC != 0 ] && same'; }
 device; run --rollback -y; no "rollback without a previous kernel"
 device; run -y --file "$W/new"; no "image without lk2nd is rejected"
+cp "$W/other.tar.gz" "$W/modules.tar.gz"; device; run -y --file "$W/boot.img"; no "modules of another kernel are rejected"
+head -c 500 /dev/urandom > "$W/modules.tar.gz"; device; run -y --file "$W/boot.img"; no "damaged modules are rejected"; rm "$W/modules.tar.gz"
 head -c 600000 "$L/boot.img" > "$W/short"; device; run -y --file "$W/short"; no "truncated image is rejected"
 device; run -y --file /nonexistent; no "missing file"
 device "" other,board; run -y; no "wrong device"

@@ -73,10 +73,11 @@ sudo cloudkey-update           # install it, then: sudo reboot
 sudo cloudkey-update --rollback   # back to the previous kernel
 ```
 
-The download is checked, the old kernel is saved and only the Linux image in the boot partition is
-replaced. Data, settings and lk2nd are kept. `cloudkey-update --help` shows more options.
+The download is checked, the old kernel is saved and only the Linux image in the boot partition and
+its modules in `/usr/lib/modules` are replaced. Data, settings and lk2nd are kept. `cloudkey-update --help` shows more options.
 
-Systems installed from v0.1.0 do not have the command yet. Add it once:
+The command of v0.2.0 does not install modules yet and v0.1.0 does not have it at all. On these
+systems run this once before updating:
 
 ```sh
 sudo apt update && sudo apt install -y curl
@@ -93,16 +94,28 @@ dd if=/tmp/d/var/lib/cloudkey/boot-previous.img of=/dev/mmcblk0p42 bs=512k seek=
 umount /tmp/d && sync && reboot
 ```
 
+## Additional USB hardware
+
+Serial adapters (Zigbee, Z-Wave, Thread) need no setup. Drivers for common USB WiFi, Bluetooth, LTE,
+Ethernet, camera and audio devices are included as modules, but have not been tested individually.
+WiFi and Bluetooth adapters mostly need firmware that is not part of the image:
+
+```sh
+sudo apt install wpasupplicant wireless-regdb firmware-realtek   # or firmware-mediatek, firmware-atheros
+```
+
 ## Building
 
 Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstrap` and `qemu-user`.
 
 1. **Kernel:** clone `kernel/UPSTREAM`, check out `kernel/BASE_COMMIT`, apply
    `git am kernel/patches/*.patch`, copy `kernel/config` to `.config`, then run
-   `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image.gz qcom/apq8053-ubnt-uck-g2-plus.dtb`
+   `make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image.gz modules qcom/apq8053-ubnt-uck-g2-plus.dtb`
+   and `tools/build-modules.sh KERNEL_TREE`. To change the configuration, edit `kernel/features.config`
+   and run `kernel/reduce.sh`.
 2. **lk2nd:** clone `lk2nd/UPSTREAM`, check out `lk2nd/BASE_COMMIT`, `git apply` the patch, then run
    `make TOOLCHAIN_PREFIX=arm-none-eabi- LK2ND_QCDTBS="" lk2nd-msm8953`
-3. **Root filesystem:** `rootfs/build.sh` (optionally with your own `authorized_keys` file)
+3. **Root filesystem:** `rootfs/build.sh release/modules.tar.gz` (optionally with your own `authorized_keys` file)
 4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
 `tests/test-installer.sh` and `tests/test-update.sh` check installer and updater against simulated

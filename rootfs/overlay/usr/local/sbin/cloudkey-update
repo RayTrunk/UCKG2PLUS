@@ -1,6 +1,6 @@
 #!/bin/bash
 # Updates the kernel of the UniFi Cloud Key Gen2 Plus. Debian itself is updated with apt.
-# Only the Linux image in the boot partition is replaced, lk2nd and all data are kept.
+# Only the Linux image in the boot partition and its modules are replaced, lk2nd and all data are kept.
 set -euo pipefail
 
 URL="${CK_URL:-https://github.com/RayTrunk/UCKG2PLUS}"
@@ -8,6 +8,7 @@ R="${CK_TESTROOT:-}"	# tests only: replaces /
 BOOT="$R/dev/disk/by-partlabel/boot"
 DIR="$R/var/lib/cloudkey"
 PREV="$DIR/boot-previous.img"	# Linux image without lk2nd
+MODS="$R/usr/lib/modules"
 OFF=$((512 * 1024))		# lk2nd is in front of the Linux image
 
 usage() {
@@ -15,7 +16,8 @@ usage() {
 	Usage: cloudkey-update [options]
 	  (none)      install the kernel of the latest release
 	  --check     only show whether there is a newer kernel
-	  --file IMG  install a local boot.img instead of downloading
+	  --file IMG  install a local boot.img instead of downloading, with the modules.tar.gz
+	              in the same directory
 	  --rollback  go back to the previous kernel
 	  --battery | --no-battery
 	              use or disconnect the backup battery (default: as now)
@@ -50,7 +52,8 @@ mkdir -p "$DIR"
 exec 9> "$DIR/lock"
 flock -n 9 || die "Another update is running"
 NEW="$DIR/new.img"
-trap 'rm -f "$NEW" "$DIR/boot.part" "$DIR/boot-previous.tmp"' EXIT
+TAR=""	# archive with the kernel modules
+trap 'rm -f "$NEW" "$DIR/boot.part" "$DIR/boot-previous.tmp" "$DIR/modules.part"; rm -rf "$MODS/.new"' EXIT
 
 magic() { [ "$(dd if="$1" bs=1 skip="$2" count=8 status=none | tr -d '\0')" = 'ANDROID!' ]; }
 complete() {	# is the file at least as large as its header says?
@@ -70,6 +73,14 @@ write() {	# write a Linux image behind lk2nd and read it back
 	[ -n "$R" ] || echo 3 > /proc/sys/vm/drop_caches
 	current "$1"
 }
+install_modules() {	# unpack $TAR to $MODS/$VER
+	rm -rf "$MODS/.new"
+	mkdir -p "$MODS/.new"
+	tar -xzf "$TAR" -C "$MODS/.new" --no-same-owner || die "Cannot unpack the modules, the kernel is unchanged"
+	rm -rf "${MODS:?}/$VER"
+	mv "$MODS/.new/$VER" "$MODS/$VER"
+	sync
+}
 confirm() {
 	[ -z "$YES" ] || return 0
 	local a
@@ -85,6 +96,8 @@ if [ $MODE = rollback ]; then
 else
 	if [ -n "$FILE" ]; then
 		SRC="$FILE"
+		TAR="$(dirname "$FILE")/modules.tar.gz"
+		[ -f "$TAR" ] || { TAR=""; echo "Note: there is no modules.tar.gz next to the image, installing only the kernel"; }
 	else
 		command -v curl >/dev/null || die "curl is missing: sudo apt install curl"
 		TAG=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$URL/releases/latest") || die "Cannot reach $URL"
@@ -96,6 +109,12 @@ else
 		SRC="$DIR/boot.part"
 		get "$URL/releases/download/$TAG/$IMG" "$SRC"
 		[ "$(sha256sum < "$SRC" | cut -d' ' -f1)" = "$SUM" ] || die "Checksum mismatch: $IMG"
+		SUM=$(awk '$2=="modules.tar.gz" {print $1}' <<< "$SUMS")
+		if [ -n "$SUM" ]; then	# not in releases before v0.3.0
+			TAR="$DIR/modules.part"
+			get "$URL/releases/download/$TAG/modules.tar.gz" "$TAR"
+			[ "$(sha256sum < "$TAR" | cut -d' ' -f1)" = "$SUM" ] || die "Checksum mismatch: modules.tar.gz"
+		fi
 	fi
 	magic "$SRC" 0 && magic "$SRC" $OFF || die "Not a Cloud Key boot image"
 	tail -c +$((OFF + 1)) "$SRC" > "$NEW"
@@ -104,12 +123,20 @@ magic "$NEW" 0 || die "Not a Linux boot image"
 complete "$NEW" || die "The image is incomplete"
 VER=$(version "$NEW")
 [ -n "$VER" ] || die "The image does not contain a readable kernel"
+if [ -n "$TAR" ]; then
+	LIST=$(tar -tzf "$TAR" 2>/dev/null) || die "The module archive is damaged"
+	grep -qx "$VER/modules.dep" <<< "$LIST" || die "The modules do not belong to this kernel"
+fi
 [ $(($(stat -c %s "$NEW") + OFF)) -le "$(blockdev --getsize64 "$BOOT" 2>/dev/null || stat -Lc %s "$BOOT")" ] ||
 	die "The image is too large"
 
 echo "Running kernel: $(uname -r)"
 echo "New kernel:     $VER"
 if current "$NEW" && [ -z "$FORCE" ]; then
+	if [ -n "$TAR" ] && [ ! -f "$MODS/$VER/modules.dep" ] && [ $MODE != check ]; then
+		install_modules
+		echo "The missing kernel modules were installed."
+	fi
 	echo "Already installed."
 	exit 0
 fi
@@ -119,7 +146,8 @@ if [ $MODE = check ]; then
 fi
 confirm "Write this kernel to the boot partition?"
 
-# --- Save the old image, then write ---
+# --- Modules first, they do not affect the old kernel. Then save the old image and write ---
+[ -z "$TAR" ] || install_modules
 tail -c +$((OFF + 1)) "$BOOT" > "$DIR/boot-previous.tmp"
 sync "$DIR/boot-previous.tmp"
 trap '' INT TERM HUP	# do not stop halfway
@@ -130,6 +158,11 @@ if ! write "$NEW"; then
 fi
 # A repeated write of the same kernel must not replace the way back.
 cmp -s -n "$(stat -c %s "$NEW")" "$NEW" "$DIR/boot-previous.tmp" || mv "$DIR/boot-previous.tmp" "$PREV"
+# Keep only the modules of the running, the new and the previous kernel.
+PREVVER=$([ ! -s "$PREV" ] || version "$PREV")
+for d in "$MODS"/*-ck[0-9]*; do
+	case "${d##*/}" in "$(uname -r)"|"$VER"|"$PREVVER") ;; *) [ ! -d "$d" ] || rm -rf "$d" ;; esac
+done
 sync
 echo "Done. The new kernel starts with the next reboot: sudo reboot"
 echo "To go back: sudo cloudkey-update --rollback"
