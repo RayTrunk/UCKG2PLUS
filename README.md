@@ -5,6 +5,8 @@ replacing UniFi OS. No serial adapter and no opening of the case required.
 
 Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your own risk.**
 
+![fastfetch on the Cloud Key: Debian 13, Linux 7.3.0, 8 cores, 2.73 GiB RAM](docs/images/fastfetch.png)
+
 ## Status
 
 | Feature | Status |
