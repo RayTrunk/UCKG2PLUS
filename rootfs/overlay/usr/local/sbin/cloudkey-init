@@ -1,0 +1,45 @@
+#!/bin/sh
+# Runs as first process from the eMMC once cloudkey-ssd has moved the system to the drive.
+# Starts Debian from the drive. Without a usable drive the eMMC system starts as emergency system.
+export PATH=/usr/sbin:/usr/bin
+CONF=/etc/cloudkey-ssd		# contains the UUID of the root filesystem on the drive
+NEW=/mnt/ssd
+
+log() { echo "cloudkey-init: $*" > /dev/kmsg; }
+emmc() {	# $1 = reason
+	[ -z "$1" ] || log "$1, starting the emergency system"
+	umount "$NEW" 2>/dev/null
+	mount -o remount,rw none / 2>/dev/null
+	umount /proc 2>/dev/null
+	exec /usr/lib/systemd/systemd
+}
+
+UUID=
+[ ! -f "$CONF" ] || read -r UUID < "$CONF"
+[ -n "$UUID" ] || emmc ""
+mount -t proc proc /proc
+
+find_root() {	# ask every partition directly: searching by UUID needs udev or /sys
+	for p in /dev/sd*[0-9]; do
+		[ -b "$p" ] && [ "$(blkid -p -s UUID -o value "$p")" = "$UUID" ] && DEV=$p && return
+	done
+	return 1
+}
+DEV=; i=0
+until find_root || [ $i -ge 60 ]; do	# up to 30 seconds, hard disks need time to spin up
+	i=$((i + 1)); sleep 0.5
+done
+[ -n "$DEV" ] || emmc "drive not found"
+e2fsck -p "$DEV" > /dev/kmsg 2>&1
+[ $? -lt 4 ] || emmc "filesystem on $DEV is damaged"
+mount -t ext4 -o noatime "$DEV" "$NEW" || emmc "cannot mount $DEV"
+[ -x "$NEW/usr/lib/systemd/systemd" ] && [ -d "$NEW/mnt/emmc" ] || emmc "no Debian on $DEV"
+
+mount -o remount,ro none /	# "none": without a source, fstab would be searched by label
+cd "$NEW" && mount --move /dev dev && mount --move /proc proc && pivot_root . mnt/emmc || {
+	mount --move "$NEW/proc" /proc
+	mount --move "$NEW/dev" /dev
+	cd /
+	emmc "cannot switch to $DEV"
+}
+exec chroot . /usr/lib/systemd/systemd < dev/console > dev/console 2>&1

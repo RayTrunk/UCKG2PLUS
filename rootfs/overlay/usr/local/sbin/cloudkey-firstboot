@@ -1,6 +1,17 @@
 #!/bin/sh
-# Runs once on first boot: create per-device SSH host keys and grow / to the full partition.
+# Runs once on first boot: create per-device SSH host keys, grow / to the full partition and,
+# if selected in the installer, move Debian to the drive in the SATA bay.
 set -e
 ssh-keygen -A
 resize2fs "$(findmnt -no SOURCE /)" || true
 rm -f /etc/cloudkey-firstboot
+if [ -s /etc/cloudkey-ssd-setup ]; then
+	DRIVE=$(cat /etc/cloudkey-ssd-setup)
+	rm -f /etc/cloudkey-ssd-setup	# do not try again after a failure
+	sync
+	if cloudkey-ssd --yes --expect "$DRIVE"; then
+		systemctl --no-block reboot
+	else
+		echo "Moving to the drive failed, Debian stays on the eMMC. Try: sudo cloudkey-ssd" >&2
+	fi
+fi

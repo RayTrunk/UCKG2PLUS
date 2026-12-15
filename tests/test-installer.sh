@@ -41,6 +41,14 @@ device "$P" 01 $G; run "$GOOD" nobatt
 ok "nobatt selects the other image" '[ $RC = 0 ] && cmp -s -n 700000 $S/boot-nobatt.img $D/dev/mmcblk0p42'
 device "$P" 01 $G; run 'root\nAnna x\nanna\nshort\nshort\ngeheim123\nother1234\ngeheim123\ngeheim123\nYES\n'
 ok "Invalid input is asked again" '[ $RC = 0 ]'
+drive() { mkdir -p "$D/sys/block/$1/device" "$D/sys/block/$1/${1}1"; echo $2 > "$D/sys/block/$1/size"; echo "SanDisk SSD PLUS   " > "$D/sys/block/$1/device/model"; }
+U='anna\ngeheim123\ngeheim123\n'
+device "$P" 01 $G; drive sda 468862128; run "${U}ERASE\nYES\n"
+ok "Drive is used after ERASE" '[ $RC = 0 ] && grep -q "Drive found: SanDisk SSD PLUS, 240 GB, 1 part" $W/out && grep -q "moves Debian to the drive" $W/out'
+device "$P" 01 $G; drive sda 468862128; run "${U}yes\nYES\n"
+ok "Drive is not used without ERASE" '[ $RC = 0 ] && ! grep -q "moves Debian" $W/out'
+device "$P" 01 $G; drive sda 8000000; run "$GOOD"; ok "Small drive is ignored" '[ $RC = 0 ] && ! grep -q "Drive found" $W/out'
+device "$P" 01 $G; drive sda 468862128; drive sdb 468862128; run "$GOOD"; ok "Two drives are ignored" '[ $RC = 0 ] && ! grep -q "Drive found" $W/out'
 none() { ok "$1" '[ $RC != 0 ] && same 42 && same 47'; }
 device "$P" 01 $G; run 'anna\ngeheim123\ngeheim123\nno\n'; none "Nothing happens without YES"
 device "$P" 01 $G; run 'anna\n'; none "Input ends early"

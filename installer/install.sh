@@ -23,6 +23,15 @@ part() {	# find a partition by name
 }
 sum_of() { awk -v f="$1" '$2==f{print $1}' "$T/SHA256SUMS"; }
 size_of() { awk -v f="$1" '$1==f{print $2}' "$T/SIZES"; }
+find_drive() {	# the only drive with at least 16 GB: "name sectors model"
+	F=
+	for d in "$R"/sys/block/sd*; do
+		[ -e "$d/size" ] && [ "$(cat "$d/size")" -ge 31250000 ] || continue
+		[ -z "$F" ] || return	# more than one: let the user choose later in Debian
+		F="${d##*/} $(cat "$d/size") $(sed 's/^ *//; s/ *$//' "$d/device/model")"
+	done
+	echo "$F"
+}
 part_size() { s=$(cat "$R/sys/class/block/${1##*/}/size"); echo $((s * 512)); }
 get() { echo "Downloading $1 ..."; wget -O "$T/$1" "$BASE/$1" || die "Download of $1 failed"; }
 check() {	# compare a file with its checksum
@@ -72,7 +81,18 @@ while :; do
 	[ "$PW" = "$PW2" ] && break
 	echo "Passwords do not match."
 done
+SSD=$(find_drive)
+if [ -n "$SSD" ]; then
+	set -- $SSD
+	echo
+	echo "Drive found: ${SSD#* * }, $(($2 / 1953125)) GB, $(ls -d "$R/sys/block/$1/$1"[0-9]* 2>/dev/null | wc -l) partition(s)"
+	echo "Debian can run from this drive, with 4 GB swap. The eMMC then keeps an emergency system."
+	echo "ALL DATA ON THE DRIVE WILL BE ERASED. Any other answer leaves the drive untouched."
+	printf "Type ERASE to use the drive: "; read -r A || die "No input"
+	[ "$A" = ERASE ] && SSD="${SSD#* }" || SSD=
+fi
 echo
+[ -z "$SSD" ] || echo "WARNING: All data on the drive ${SSD#* } will be erased."
 echo "WARNING: All data on $ROOT (appdata) and the current boot system"
 echo "on $BOOT (boot) will be erased. The recovery is kept."
 printf "Type YES to continue: "; read -r OK
@@ -92,6 +112,8 @@ if [ -z "$R" ]; then
 	chroot "$M" /usr/sbin/useradd -m -s /bin/bash -G sudo "$NAME" &&
 	printf '%s:%s\n' "$NAME" "$PW" | chroot "$M" /usr/sbin/chpasswd
 	RC=$?
+	# The move itself is done by Debian during the first start.
+	[ -z "$SSD" ] || echo "$SSD" > "$M/etc/cloudkey-ssd-setup" || RC=1
 	umount "$M/dev"; umount "$M" || die "Unmounting failed. boot is unchanged."
 	[ $RC = 0 ] || die "Could not create the user. boot is unchanged."
 fi
@@ -103,4 +125,5 @@ dd if="$T/$BOOTIMG" of="$BOOT" bs=512k conv=notrunc 2>/dev/null
 verify "$BOOT" $BOOTIMG || die "boot was not written correctly. Do NOT reboot, run the installer again."
 
 echo
+[ -z "$SSD" ] || echo "The first start moves Debian to the drive, takes some minutes and restarts once."
 echo "DONE. Now type 'reboot'. Then: ssh $NAME@<IP of the Cloud Key>"

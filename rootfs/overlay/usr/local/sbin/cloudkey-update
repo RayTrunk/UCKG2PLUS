@@ -158,6 +158,14 @@ if ! write "$NEW"; then
 fi
 # A repeated write of the same kernel must not replace the way back.
 cmp -s -n "$(stat -c %s "$NEW")" "$NEW" "$DIR/boot-previous.tmp" || mv "$DIR/boot-previous.tmp" "$PREV"
+# With Debian on a drive, the recovery needs the previous kernel on the eMMC as well.
+if [ -d "$R/mnt/emmc/var/lib" ] && [ -s "$PREV" ]; then
+	{ [ -n "$R" ] || mount -o remount,rw /mnt/emmc; } &&
+		mkdir -p "$R/mnt/emmc/var/lib/cloudkey" && cp "$PREV" "$R/mnt/emmc/var/lib/cloudkey/" ||
+		echo "Note: could not copy the previous kernel to the eMMC" >&2
+	sync
+	[ -n "$R" ] || mount -o remount,ro /mnt/emmc || true
+fi
 # Keep only the modules of the running, the new and the previous kernel.
 PREVVER=$([ ! -s "$PREV" ] || version "$PREV")
 for d in "$MODS"/*-ck[0-9]*; do

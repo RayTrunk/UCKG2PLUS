@@ -61,6 +61,7 @@ device "ck_gpio_battery.disconnect=1"; run -y --battery; ok "--battery selects t
 device; run -y --file "$L/boot-nobatt.img"; ok "local file" '[ $RC = 0 ] && has nob && lk2nd'
 cp "$L/boot.img" "$W/boot.img"; device; run -y --file "$W/boot.img"; ok "local file without modules" '[ $RC = 0 ] && has new && grep -q "no modules" $W/out'
 device; mkdir -p "$D"/usr/lib/modules/{7.1.0-ck1,other}; run -y; ok "only outdated Cloud Key modules are removed" '[ ! -e $D/usr/lib/modules/7.1.0-ck1 ] && [ -d $D/usr/lib/modules/other ]'
+device; mkdir -p "$D/mnt/emmc/var/lib"; run -y; ok "previous kernel is copied to the eMMC" '[ $RC = 0 ] && cmp -s $D/mnt/emmc/var/lib/cloudkey/boot-previous.img $D/var/lib/cloudkey/boot-previous.img'
 echo y > "$W/yes"; device; IN=$W/yes run; ok "interactive confirmation" '[ $RC = 0 ] && has new'
 no() { ok "$1" '[ $RC != 0 ] && same'; }
 device; run --rollback -y; no "rollback without a previous kernel"

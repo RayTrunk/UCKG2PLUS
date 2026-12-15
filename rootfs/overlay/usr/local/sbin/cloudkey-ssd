@@ -1,0 +1,171 @@
+#!/bin/bash
+# Moves the running Debian from the eMMC to the drive in the SATA bay and adds swap.
+# The eMMC copy stays as emergency system, it starts when the drive is missing or damaged.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin
+CONF=etc/cloudkey-ssd
+WORK=/run/cloudkey-ssd
+SWAP=4 DISK="" YES="" EXPECT="" MODE=setup
+MIN=$((16 * 1000 * 1000 * 1000))
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-ssd [options] [DRIVE, e.g. /dev/sda]
+	  (none)      move Debian to the drive, ALL DATA ON THE DRIVE WILL BE ERASED
+	  --swap GB   size of the swap partition (default: $SWAP, 0 = none)
+	  --status    show from where the system is running
+	  --disable   start from the eMMC again, the drive is not changed
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--swap) SWAP="${2:-}"; [[ "$SWAP" =~ ^[0-9]{1,2}$ ]] || die "Invalid swap size"; shift ;;
+		--status) MODE=status ;;
+		--disable) MODE=disable ;;
+		--yes) YES=1 ;;				# used by the first boot
+		--expect) EXPECT="${2:-}"; shift ;;	# "SECTORS MODEL" as seen by the installer
+		-h|--help) usage; exit 0 ;;
+		/dev/*) DISK="$1" ;;
+		*) usage >&2; exit 2 ;;
+	esac
+	shift
+done
+[ "$(id -u)" = 0 ] || die "Please run with sudo"
+
+ROOT=$(findmnt -no SOURCE /)
+on_emmc() { [[ "$ROOT" == /dev/mmcblk* ]]; }
+identity() {	# "SECTORS MODEL" of sda
+	echo "$(cat "/sys/block/$1/size") $(sed 's/^ *//; s/ *$//' "/sys/block/$1/device/model")"
+}
+
+if [ $MODE = status ]; then
+	if ! on_emmc; then echo "Debian is running from $ROOT, the emergency system is on the eMMC."
+	elif [ -s /$CONF ]; then echo "EMERGENCY SYSTEM: the drive was not usable, see: sudo dmesg | grep cloudkey-init"
+	else echo "Debian is running from the eMMC."; fi
+	swapon --show
+	exit 0
+fi
+if [ $MODE = disable ]; then
+	E=/mnt/emmc
+	if on_emmc; then E=""; else mount -o remount,rw $E; fi
+	rm -f "$E/$CONF" "$E/etc/motd.d/cloudkey-emergency"
+	sync
+	[ -z "$E" ] || mount -o remount,ro $E
+	echo "Debian starts from the eMMC after the next reboot. That system is as old as the move to the drive."
+	exit 0
+fi
+
+# --- Find the drive ---
+on_emmc || die "Debian is already running from $ROOT"
+if [ -z "$DISK" ]; then
+	for d in /sys/block/sd*; do
+		[ -e "$d" ] && [ $(($(cat "$d/size") * 512)) -ge $MIN ] || continue
+		[ -z "$EXPECT" ] || [ "$(identity "${d##*/}")" = "$EXPECT" ] || continue
+		[ -z "$DISK" ] || die "There is more than one drive, please name it: cloudkey-ssd /dev/sdX"
+		DISK=/dev/${d##*/}
+	done
+	[ -n "$DISK" ] || die "No suitable drive found (at least 16 GB)"
+fi
+N=${DISK##*/}
+[ -b "$DISK" ] && [[ "$N" == sd* ]] && [ -e "/sys/block/$N" ] || die "Not a drive: $DISK"
+[ $(($(cat "/sys/block/$N/size") * 512)) -ge $MIN ] || die "$DISK is too small (at least 16 GB)"
+USED=$(($(findmnt -bno USED /) * 12 / 10 + SWAP * 1024 * 1024 * 1024))
+[ $(($(cat "/sys/block/$N/size") * 512)) -gt $USED ] || die "$DISK is too small for the system"
+
+echo "Drive: $DISK, $(identity "$N" | cut -d' ' -f2-)"
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$DISK"
+echo
+echo "WARNING: ALL DATA ON THIS DRIVE WILL BE ERASED."
+if [ -z "$YES" ]; then
+	read -rp "Type ERASE to move Debian to it: " A || true
+	[ "${A:-}" = ERASE ] || die "Aborted, nothing was changed"
+fi
+
+# --- Release the drive ---
+for u in docker.socket docker.service containerd.service; do
+	! systemctl -q is-active $u 2>/dev/null || systemctl stop $u
+done
+# fstab without / and without entries of this drive
+mkdir -p $WORK/old $WORK/new
+while read -r line; do
+	read -r src dir _ <<< "$line" || true
+	case "$src" in ""|\#*) echo "$line"; continue ;; esac
+	[ "$dir" != / ] || continue
+	dev=$(findfs "$src" 2>/dev/null || echo "$src")
+	case "$(readlink -f "$dev")" in "$DISK"*) ;; *) echo "$line" ;; esac
+done < /etc/fstab > $WORK/fstab
+for p in "$DISK" "$DISK"[0-9]*; do
+	[ -b "$p" ] || continue
+	! grep -q "^$p " /proc/swaps || swapoff "$p"
+	while M=$(findmnt -nro TARGET -S "$p" | tail -1) && [ -n "$M" ]; do
+		umount "$M" || die "$M is in use. Stop the programs using it and try again. Nothing was changed."
+	done
+done
+
+cleanup() {
+	cd /
+	umount $WORK/new 2>/dev/null || true
+	umount $WORK/old 2>/dev/null || true
+}
+trap cleanup EXIT
+trap 'echo "ERROR: The move failed. Debian still starts from the eMMC." >&2' ERR
+
+# --- Partition and format ---
+# Fixed start sectors: USB bridges report odd optimal I/O sizes that would misalign the partitions.
+echo "Creating partitions ..."
+wipefs -qa "$DISK"[0-9]* "$DISK" 2>/dev/null || wipefs -qa "$DISK"
+START=2048 PARTS="label: gpt"
+if [ "$SWAP" -gt 0 ]; then
+	S=$((SWAP * 2097152))
+	PARTS+=$'\n'"start=$START, size=$S, type=S, name=ck-swap"
+	START=$((START + S))
+fi
+PARTS+=$'\n'"start=$START, type=L, name=ck-root"
+sfdisk -q --wipe always --wipe-partitions always "$DISK" <<< "$PARTS"
+udevadm settle
+P=1
+if [ "$SWAP" -gt 0 ]; then mkswap -q -L ck-swap "${DISK}1"; P=2; fi
+# no csum_seed/orphan_file: the 3.18 recovery kernel has to be able to mount it
+mkfs.ext4 -q -F -O ^metadata_csum_seed,^orphan_file -L ck-root "$DISK$P"
+udevadm settle
+UUID=$(blkid -c /dev/null -s UUID -o value "$DISK$P")
+
+# --- Copy; the bind mount hides everything mounted below / ---
+echo "Copying Debian (takes a few minutes) ..."
+mount -o noatime "$DISK$P" $WORK/new
+mount --bind / $WORK/old
+cp -a $WORK/old/. $WORK/new/
+T=$WORK/new
+rm -f $T/$CONF $T/etc/cloudkey-ssd-setup $T/etc/motd.d/cloudkey-emergency
+mkdir -p $T/mnt/emmc $T/mnt/ssd /mnt/ssd
+{
+	printf 'UUID=%s\t/\text4\tdefaults,noatime\t0\t1\n' "$UUID"
+	[ "$SWAP" = 0 ] || printf 'UUID=%s\tnone\tswap\tsw,nofail\t0\t0\n' "$(blkid -c /dev/null -s UUID -o value "${DISK}1")"
+	cat $WORK/fstab
+} > $T/etc/fstab
+echo "vm.swappiness = 10" > $T/etc/sysctl.d/90-cloudkey-swap.conf
+sync
+umount $WORK/new
+e2fsck -fp "$DISK$P" > /dev/null || [ $? -lt 2 ]
+
+# --- Switch over, from here on the drive is used ---
+if ! dpkg-divert --list /usr/sbin/init | grep -q cloudkey; then
+	dpkg-divert --local --no-rename --divert /usr/sbin/init.cloudkey-orig --add /usr/sbin/init > /dev/null
+fi
+mkdir -p /etc/motd.d
+cat > /etc/motd.d/cloudkey-emergency <<'M'
+
+  *** EMERGENCY SYSTEM on the eMMC: the drive with Debian was not usable ***
+  Reason: sudo dmesg | grep cloudkey-init
+  Set up a new drive: sudo cloudkey-ssd     Stay on the eMMC: sudo cloudkey-ssd --disable
+
+M
+echo "$UUID" > /$CONF.new
+ln -sfn ../local/sbin/cloudkey-init /usr/sbin/init.new
+sync
+mv -T /usr/sbin/init.new /usr/sbin/init
+mv /$CONF.new /$CONF
+sync
+echo
+echo "DONE. After the next reboot Debian runs from $DISK: sudo reboot"

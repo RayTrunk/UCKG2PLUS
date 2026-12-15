@@ -22,7 +22,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 ## Installation
 
 > **This erases all data on the internal eMMC partition `appdata` and the current boot system.**
-> Back up everything you need first. A drive in the SATA bay is not touched.
+> Back up everything you need first. A drive in the SATA bay is only erased if you agree to it.
 
 Only for the **Plus** model. The installer stops before writing anything if it finds another
 model or a locked bootloader.
@@ -48,7 +48,9 @@ You need a computer in the same network, Python 3 and a telnet client (e.g. PuTT
    ```
 
    If the backup battery is defective, append ` nobatt` to keep it disconnected.
-5. Choose a username and password, confirm with `YES` and wait for `DONE`. Then type `reboot`.
+5. Choose a username and password. If there is a drive of at least 16 GB in the SATA bay, you can type
+   `ERASE` to run Debian from it, see [Debian on the SATA drive](#debian-on-the-sata-drive).
+   Confirm with `YES` and wait for `DONE`. Then type `reboot`.
 6. Log in with `ssh USERNAME@IP`. The user may use `sudo`, `root` stays locked.
 
 If the installer prints `ERROR`, read the message before rebooting. The recovery is never
@@ -61,6 +63,22 @@ you trust and do not leave the device in recovery mode.
 
 The recovery also has a web page (`http://IP`) for uploading the official firmware. This should
 restore the original system, but it has not been tested with this project.
+
+## Debian on the SATA drive
+
+Debian can run from an SSD or hard disk in the SATA bay, with a 4 GB swap partition. This gives more
+space and spares the soldered eMMC. Select it in the installer or move an installed system later:
+
+```sh
+sudo cloudkey-ssd           # ERASES the drive, copies the system, then: sudo reboot
+sudo cloudkey-ssd --status
+```
+
+The eMMC is still needed for booting and keeps the copied Debian as **emergency system**. It starts
+when the drive is missing or its filesystem cannot be repaired, and shows a notice at login. Users and
+passwords there are as old as the move. Damage inside the system on the drive is not detected: switch
+the device off, remove the drive and start again to get to the emergency system.
+`sudo cloudkey-ssd --disable` returns to the eMMC permanently.
 
 ## Updates
 
