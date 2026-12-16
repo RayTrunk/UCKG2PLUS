@@ -1,0 +1,83 @@
+#!/bin/bash
+# Turns on the Bluetooth of the UniFi Cloud Key Gen2 Plus. The firmware must not be redistributed,
+# so it is copied from the stock system, which is still on the rootfs partition of the eMMC.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+STOCK="$R/dev/disk/by-partlabel/rootfs"
+DEST="$R/usr/lib/firmware/updates"
+TRY="$R/run/cloudkey-firmware"
+MNT="$R/run/cloudkey-stock"
+NV=wlan/prima/WCNSS_qcom_wlan_nv.bin
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-bluetooth [option]
+	  (none)    install the firmware permanently and start Bluetooth
+	  --try     start Bluetooth only until the next reboot, nothing is installed
+	  --remove  remove the installed firmware
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+MODE=install
+case "${1:-}" in
+	"") ;;
+	--try) MODE=try ;;
+	--remove) MODE=remove ;;
+	-h|--help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+
+if [ $MODE = remove ]; then
+	rm -f "$DEST"/wcnss.mdt "$DEST"/wcnss.b[0-9][0-9] "$DEST/$NV"
+	for d in "$DEST/wlan/prima" "$DEST/wlan" "$DEST"; do rmdir "$d" 2>/dev/null || break; done
+	echo "The firmware was removed. Bluetooth stays off after the next reboot."
+	exit 0
+fi
+
+rproc() {	# directory of the WCNSS core
+	local d
+	for d in "$R"/sys/class/remoteproc/remoteproc*; do
+		[ ! -e "$d/device/of_node" ] || case "$(tr '\0' ' ' < "$d/device/of_node/compatible")" in
+			*pronto*) echo "$d"; return ;;
+		esac
+	done
+}
+modprobe -a qcom_wcnss_pil wcnss_ctrl btqcomsmd || die "This kernel does not support the built-in Bluetooth"
+RP=$(rproc)
+[ -n "$RP" ] || die "The Bluetooth core was not found"
+
+# --- Copy the firmware from the stock system ---
+[ -e "$STOCK" ] || die "The partition of the stock system was not found"
+[ $MODE = install ] && OUT="$DEST" || OUT="$TRY"
+mkdir -p "$MNT" "$OUT/${NV%/*}"
+trap 'umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
+mount -t squashfs -o ro "$STOCK" "$MNT" || die "Cannot read the stock system"
+FW="$MNT/usr/lib/firmware"
+[ -f "$FW/wcnss.mdt" ] && [ -f "$FW/$NV" ] || die "The stock system contains no Bluetooth firmware"
+install -m 644 "$FW"/wcnss.mdt "$FW"/wcnss.b[0-9][0-9] "$OUT/"
+install -m 644 "$FW/$NV" "$OUT/$NV"
+sync
+echo "Firmware copied to $OUT"
+
+# --- Start it ---
+STATE=$(cat "$RP/state")
+if [ "$STATE" != running ]; then
+	P="$R/sys/module/firmware_class/parameters/path"
+	[ $MODE = install ] || printf %s "$TRY" > "$P"
+	echo start > "$RP/state" || die "The Bluetooth core did not start, see: sudo dmesg | tail -30"
+fi
+for _ in $(seq 20); do
+	for h in "$R"/sys/class/bluetooth/hci*; do
+		[ ! -e "$h" ] || case "$(readlink -f "$h")" in
+			*smd*|*remoteproc*|*wcnss*)
+				echo "Bluetooth is running: ${h##*/}"
+				[ $MODE = try ] || echo "It starts automatically from now on."
+				command -v bluetoothctl > /dev/null || echo "To use it: sudo apt install bluez"
+				exit 0 ;;
+		esac
+	done
+	sleep 1
+done
+die "The core is running, but no Bluetooth device appeared, see: sudo dmesg | tail -30"

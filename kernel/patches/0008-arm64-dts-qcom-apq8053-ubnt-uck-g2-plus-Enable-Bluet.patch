@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 16 Dec 2026 22:05:57 +0100
+Subject: [PATCH] arm64: dts: qcom: apq8053-ubnt-uck-g2-plus: Enable Bluetooth
+
+The stock system uses the WCNSS core of the SoC for Bluetooth. The supplies
+are those of the stock device tree. WiFi stays disabled, it is unknown if it
+has an antenna.
+---
+ .../dts/qcom/apq8053-ubnt-uck-g2-plus.dts     | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+index 0e3b2600a..341e01d1d 100644
+--- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -338,6 +338,28 @@ otg-vbus {
+ 	};
+ };
+ 
++/*
++ * Bluetooth of the SoC (stock: wcnss-bluetooth.service). The firmware is not
++ * redistributable, cloudkey-bluetooth copies it from the stock rootfs partition.
++ * The WiFi part stays off: it is unknown if it has an antenna.
++ */
++&wcnss {
++	vddpx-supply = <&pm8953_l5>;
++	status = "okay";
++};
++
++&wcnss_iris {
++	compatible = "qcom,wcn3660b";
++	vddxo-supply = <&pm8953_l7>;
++	vddrfa-supply = <&pm8953_l19>;
++	vddpa-supply = <&pm8953_l9>;
++	vdddig-supply = <&pm8953_l5>;
++};
++
++&wcnss_wifi {
++	status = "disabled";
++};
++
+ &tlmm {
+ 	/* Locked by TrustZone; even the stock kernel crashes when reading GPIO 0 */
+ 	gpio-reserved-ranges = <0 4>, <16 4>, <96 4>, <111 1>, <126 1>, <135 4>;
+-- 
+2.47.3
+
