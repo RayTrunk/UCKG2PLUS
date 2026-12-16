@@ -24,7 +24,7 @@ index 61f6a49a4..63e99a77d 100644
  dtb-$(CONFIG_ARCH_QCOM)	+= apq8096sg-db820c.dtb
 diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
 new file mode 100644
-index 000000000..dedba0b65
+index 000000000..cda125669
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
 @@ -0,0 +1,377 @@
@@ -79,7 +79,7 @@ index 000000000..dedba0b65
 +		precharge-current-microamp = <100000>;
 +	};
 +
-+	/* Stock "eldo2_8953": GPIO 50, always on; probably supplies the USB hub */
++	/* Stock "eldo2_8953": GPIO 50, always on; only used by the audio codec in stock */
 +	eldo2: eldo2-regulator {
 +		compatible = "regulator-fixed";
 +		regulator-name = "eldo2";

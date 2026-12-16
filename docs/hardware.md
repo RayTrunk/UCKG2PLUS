@@ -18,7 +18,7 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
 
 - The USB3 PHY (QMP, `0x78000`) is not supported by mainline, see patch 2.
 - TCSR `0x193f244` (VLS clamp): `0` = released, `1` = PHY clamped and the port stays in RxDetect.
-- Power: GPIO125 (level shifter), GPIO102 (USB), GPIO101 (SATA), GPIO50.
+- Power: GPIO125 (level shifter), GPIO102 (USB), GPIO101 (SATA).
 - Measured with a SanDisk SSD PLUS 240 GB: up to 367 MB/s read, 114–157 MB/s write.
 - TRIM does not work: the bridge reports no UNMAP support (VPD B0: max unmap 0, B2 missing).
   Do not force it.
@@ -32,6 +32,7 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
 | 100 | QuickCharge, unused |
 | 104 | Connect backup battery (high while running, low on power off) |
 | 103 | Battery booster (high only without external power) |
+| 50 | Regulator `eldo2`, only used by the audio codec in the stock DTB; enabling it made no difference for USB |
 | 139 | SS mux; the hog is probably not needed, not verified |
 | 35, 87, 10 | OLED (sp8110): reset, D/C, CS; no driver yet |
 

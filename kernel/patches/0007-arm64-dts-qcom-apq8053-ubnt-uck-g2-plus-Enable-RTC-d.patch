@@ -12,7 +12,7 @@ so a floating KPDPWR input must not generate events.
  2 files changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
-index dedba0b65..d43c76f6d 100644
+index cda125669..0e3b2600a 100644
 --- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
 +++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
 @@ -131,6 +131,17 @@ usbc_power: charger-usbc {
@@ -46,3 +46,6 @@ index 6d799a084..c1222a4b3 100644
  			compatible = "qcom,pm8941-rtc";
  			reg = <0x6000>, <0x6100>;
  			reg-names = "rtc", "alarm";
+-- 
+2.47.3
+
