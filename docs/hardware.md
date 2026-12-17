@@ -22,6 +22,16 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
 - Measured with a SanDisk SSD PLUS 240 GB: up to 367 MB/s read, 114–157 MB/s write.
 - TRIM does not work: the bridge reports no UNMAP support (VPD B0: max unmap 0, B2 missing).
   Do not force it.
+- The external USB-C port is port 3 of the hub and only reaches USB 2.0 (480 Mbit/s), also with the stock
+  recovery. The SuperSpeed side stays in Rx.Detect, the pairs are probably not wired. The second
+  USB-C port is for power only.
+
+## Bluetooth
+
+The WCNSS core of the SoC works with `qcom_wcnss_pil`, `wcnss_ctrl` and `btqcomsmd` (patch 8). The radio chip
+is assumed to be a WCN3660B, this is not verified. The firmware (`wcnss.*`,
+`WCNSS_qcom_wlan_nv.bin`) is in the stock `rootfs` partition and is copied from there by `cloudkey-bluetooth`.
+Scanning was tested, pairing was not. The WiFi part of the same chip is disabled and untested.
 
 ## GPIOs
 
@@ -35,9 +45,16 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
 | 50 | Regulator `eldo2`, only used by the audio codec in the stock DTB; enabling it made no difference for USB |
 | 139 | SS mux; the hog is probably not needed, not verified |
 | 35, 87, 10 | OLED (sp8110): reset, D/C, CS; no driver yet |
+| 93 | Reset button, no driver yet |
 
 Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the TLMM
 (`0x1000000`) with `devmem`**, even a read can reset the device.
+
+## Display connector
+
+The display cable belongs into J21, at the front edge of the board next to the white LED frame. Pin 1 is
+at the triangle beside R503. According to the pin numbers the gold contacts of the cable face the board;
+this is not confirmed, the display of the test device stays dark, also with the stock recovery.
 
 ## Backup battery
 

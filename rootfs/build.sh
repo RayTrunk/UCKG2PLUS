@@ -19,6 +19,8 @@ HOOKS=(
   --customize-hook="chroot \"\$1\" chown -h root:root $OVERLAY_FILES"
   --customize-hook="mkdir -p \"\$1/usr/lib/modules\""
   --customize-hook="tar-in $TMP/modules.tar /usr/lib/modules"
+  # our kernel only knows the upstream signature of the WiFi regulatory database, not the one of Debian
+  --customize-hook="chroot \"\$1\" update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream"
   --customize-hook="rm -f \"\$1\"/etc/ssh/ssh_host_*"
   --customize-hook="touch \"\$1/etc/cloudkey-firstboot\""
   --customize-hook="chroot \"\$1\" systemctl enable systemd-networkd systemd-resolved systemd-timesyncd ssh cloudkey-firstboot"
@@ -28,7 +30,7 @@ if [ -n "$KEYS" ]; then
   HOOKS+=(--customize-hook="mkdir -p -m 700 \"\$1/root/.ssh\"" --customize-hook="upload $KEYS /root/.ssh/authorized_keys" --customize-hook="chmod 600 \"\$1/root/.ssh/authorized_keys\"")
 fi
 mmdebstrap --mode=unshare --arch=arm64 --variant=minbase \
-  --include=systemd-sysv,udev,dbus,systemd-resolved,systemd-timesyncd,openssh-server,iproute2,iputils-ping,kmod,ca-certificates,curl,nano,less,procps,e2fsprogs,util-linux,fdisk,sudo,apt-utils \
+  --include=systemd-sysv,udev,dbus,systemd-resolved,systemd-timesyncd,openssh-server,iproute2,iputils-ping,kmod,ca-certificates,curl,nano,less,procps,e2fsprogs,util-linux,fdisk,sudo,apt-utils,wireless-regdb \
   "${HOOKS[@]}" \
   trixie rootfs.tar \
   "deb http://deb.debian.org/debian trixie main non-free-firmware" \

@@ -12,11 +12,14 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Feature | Status |
 |---|---|
 | Ethernet, 2.5" SATA drive (UAS over USB 3) | works |
-| eMMC, CPU frequency scaling, serial console | works |
+| eMMC, CPU frequency scaling, real-time clock, serial console | works |
+| Debian on the SATA drive, emergency system on the eMMC | works |
+| External USB-C port | works, USB 2.0 only |
+| Bluetooth | works after [setup](#bluetooth), pairing untested |
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
-| Front display, LEDs, TRIM | not supported |
+| Front display, LEDs, reset button, built-in WiFi, TRIM | not supported |
 | Installer | tested on one device |
 
 ## Installation
@@ -112,14 +115,36 @@ dd if=/tmp/d/var/lib/cloudkey/boot-previous.img of=/dev/mmcblk0p42 bs=512k seek=
 umount /tmp/d && sync && reboot
 ```
 
+## Bluetooth
+
+The built-in Bluetooth needs proprietary firmware that must not be redistributed here. This command
+copies it from the stock system, which is still on the eMMC of your device:
+
+```sh
+sudo cloudkey-bluetooth --try   # only until the next reboot
+sudo cloudkey-bluetooth         # permanently
+sudo apt install bluez && bluetoothctl
+```
+
+`sudo cloudkey-bluetooth --remove` deletes the firmware again. Systems older than v0.3.0 need the
+script as well:
+
+```sh
+sudo curl -fLo /usr/local/sbin/cloudkey-bluetooth https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/cloudkey-bluetooth
+sudo chmod 755 /usr/local/sbin/cloudkey-bluetooth
+```
+
 ## Additional USB hardware
+
+The external USB-C port only runs at USB 2.0 speed, also with the stock system. Use the SATA bay for
+fast storage.
 
 Serial adapters (Zigbee, Z-Wave, Thread) need no setup. Drivers for common USB WiFi, Bluetooth, LTE,
 Ethernet, camera and audio devices are included as modules, but have not been tested individually.
 WiFi and Bluetooth adapters mostly need firmware that is not part of the image:
 
 ```sh
-sudo apt install wpasupplicant wireless-regdb firmware-realtek   # or firmware-mediatek, firmware-atheros
+sudo apt install wpasupplicant firmware-realtek   # or firmware-mediatek, firmware-atheros
 ```
 
 ## Building
@@ -136,8 +161,7 @@ Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstr
 3. **Root filesystem:** `rootfs/build.sh release/modules.tar.gz` (optionally with your own `authorized_keys` file)
 4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
-`tests/test-installer.sh` and `tests/test-update.sh` check installer and updater against simulated
-partitions.
+The scripts in `tests/` check installer, updater and Bluetooth setup against a simulated device.
 Hardware details: [docs/hardware.md](docs/hardware.md)
 
 ## Credits and licenses

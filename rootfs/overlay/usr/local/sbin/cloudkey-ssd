@@ -86,15 +86,15 @@ fi
 for u in docker.socket docker.service containerd.service; do
 	! systemctl -q is-active $u 2>/dev/null || systemctl stop $u
 done
-# fstab without / and without entries of this drive
+# fstab without entries of this drive, for the new system also without /
 mkdir -p $WORK/old $WORK/new
 while read -r line; do
 	read -r src dir _ <<< "$line" || true
 	case "$src" in ""|\#*) echo "$line"; continue ;; esac
-	[ "$dir" != / ] || continue
+	[ "$dir" != / ] || { echo "$line" >&3; continue; }
 	dev=$(findfs "$src" 2>/dev/null || echo "$src")
 	case "$(readlink -f "$dev")" in "$DISK"*) ;; *) echo "$line" ;; esac
-done < /etc/fstab > $WORK/fstab
+done < /etc/fstab > $WORK/fstab 3> $WORK/fstab.root
 for p in "$DISK" "$DISK"[0-9]*; do
 	[ -b "$p" ] || continue
 	! grep -q "^$p " /proc/swaps || swapoff "$p"
@@ -110,6 +110,16 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'echo "ERROR: The move failed. Debian still starts from the eMMC." >&2' ERR
+
+# The old partitions are about to disappear: without this, the eMMC system would wait for them.
+if ! cmp -s <(grep -v '^#' /etc/fstab | sort) <(cat $WORK/fstab.root $WORK/fstab | grep -v '^#' | sort); then
+	cp -p /etc/fstab /etc/fstab.cloudkey-old
+	cat $WORK/fstab.root $WORK/fstab > /etc/fstab.new
+	chmod 644 /etc/fstab.new
+	mv /etc/fstab.new /etc/fstab
+	sync
+	echo "Entries of this drive were removed from /etc/fstab (old version: /etc/fstab.cloudkey-old)"
+fi
 
 # --- Partition and format ---
 # Fixed start sectors: USB bridges report odd optimal I/O sizes that would misalign the partitions.
