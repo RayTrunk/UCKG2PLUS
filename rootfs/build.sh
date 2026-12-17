@@ -30,7 +30,7 @@ if [ -n "$KEYS" ]; then
   HOOKS+=(--customize-hook="mkdir -p -m 700 \"\$1/root/.ssh\"" --customize-hook="upload $KEYS /root/.ssh/authorized_keys" --customize-hook="chmod 600 \"\$1/root/.ssh/authorized_keys\"")
 fi
 mmdebstrap --mode=unshare --arch=arm64 --variant=minbase \
-  --include=systemd-sysv,udev,dbus,systemd-resolved,systemd-timesyncd,openssh-server,iproute2,iputils-ping,kmod,ca-certificates,curl,nano,less,procps,e2fsprogs,util-linux,fdisk,sudo,apt-utils,wireless-regdb \
+  --include=systemd-sysv,udev,dbus,systemd-resolved,systemd-timesyncd,openssh-server,iproute2,iputils-ping,kmod,ca-certificates,curl,nano,less,procps,e2fsprogs,util-linux,fdisk,sudo,apt-utils,wireless-regdb,linux-sysctl-defaults \
   "${HOOKS[@]}" \
   trixie rootfs.tar \
   "deb http://deb.debian.org/debian trixie main non-free-firmware" \
