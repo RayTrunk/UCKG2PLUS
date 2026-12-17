@@ -110,7 +110,7 @@ write_config() {	# SSID (hex), security, password, hidden
 		WPA3) key=$'key_mgmt=SAE\n\tieee80211w=2\n\tsae_password="'"$3"'"' ;;
 		*)	if [[ "$3" =~ ^[0-9a-fA-F]{64}$ ]]; then key="psk=$3"
 			else	# only the derived key is stored, not the password itself
-				key=$(wpa_passphrase "$(printf '%b' "$(sed 's/../\\x&/g' <<< "$1")")" <<< "$3" | sed -n 's/^\tpsk=/psk=/p')
+				key=$(wpa_passphrase "$(printf '%b' "$(sed 's/../\\x&/g' <<< "$1")")" <<< "$3" 2>/dev/null | sed -n 's/^\tpsk=/psk=/p')
 				[ -n "$key" ] || return 1
 			fi
 			key=$'key_mgmt=WPA-PSK\n\t'"$key" ;;

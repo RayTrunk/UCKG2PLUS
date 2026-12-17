@@ -33,6 +33,7 @@ networkctl() { :; }
 sleep() { :; }
 cloudkey-bluetooth() { mkdir -p "$W/r/sys/class/net/wlan0/phy80211"; echo 0 > "$W/r/sys/class/net/wlan0/phy80211/index"; }
 command -v wpa_passphrase > /dev/null || wpa_passphrase() {
+	echo "# reading passphrase from stdin" >&2	# like the real one
 	python3 -c 'import sys,hashlib,os
 p=sys.stdin.buffer.readline().rstrip(b"\n")
 print("network={\n\t#psk=\"x\"\n\tpsk="+hashlib.pbkdf2_hmac("sha1",p,os.fsencode(sys.argv[1]),4096,32).hex()+"\n}")' "$1"
@@ -62,6 +63,7 @@ ESC=$'\x1b'
 setup; run 1 1 geheim123 -
 check "connect to the strongest network" '[ $RC = 0 ] && grep -qx "	ssid=486f6d65" $C && grep -qx "	psk=$(psk Home geheim123)" $C && shown "Address: 10.0.0.5/24"'
 check "password not stored or shown, file only for root" '! grep -rq geheim123 $W/r $W/shown && [ "$(stat -c %a $C)" = 600 ]'
+check "no messages behind the menu" '! grep -q "reading passphrase" <<< "$OUT"'
 check "country from the beacons" 'grep -qx country=DE $C'
 check "cable has priority, no waiting at boot" 'grep -q RouteMetric=2048 $N && grep -q RequiredForOnline=no $N && grep -qx Name=wlan0 $N'
 check "starts at boot" 'grep -qx "enable wpa_supplicant@wlan0" $W/sys'
