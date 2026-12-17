@@ -1,0 +1,247 @@
+#!/bin/bash
+# WiFi setup with menus for the UniFi Cloud Key Gen2 Plus: built-in WiFi and USB adapters.
+# Uses wpa_supplicant and systemd-networkd, the wired network keeps priority.
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin LC_ALL=C.UTF-8
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+TITLE="Cloud Key WiFi"
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-wifi [option]
+	  (none)     menu: search networks, connect, status, turn off
+	  --status   show the connection
+	  --off      disconnect and delete the saved network
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+MODE=menu
+case "${1:-}" in
+	"") ;;
+	--status) MODE=status ;;
+	--off) MODE=off ;;
+	-h|--help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+
+# --- Dialogs ---
+ask() { whiptail --title "$TITLE" "$@" 3>&1 1>&2 2>&3; }	# prints the answer
+msg() { whiptail --title "$TITLE" --msgbox "$1" 14 70; }
+yes() { whiptail --title "$TITLE" --yesno "$1" 14 70; }
+info() { TERM="${TERM/xterm*/linux}" whiptail --title "$TITLE" --infobox "$1" 8 70; }
+
+# --- Network interface ---
+interfaces() {
+	local d
+	for d in "$R"/sys/class/net/*; do [ ! -e "$d/phy80211" ] || echo "${d##*/}"; done
+}
+conf() { echo "$R/etc/wpa_supplicant/wpa_supplicant-$IF.conf"; }
+netfile() { echo "$R/etc/systemd/network/30-wifi-$IF.network"; }
+address() { ip -4 -o addr show dev "$IF" scope global | awk '{print $4; exit}'; }
+connected() { iw dev "$IF" link | grep -q '^Connected'; }
+
+pick_interface() {
+	local i list=() n
+	mapfile -t i < <(interfaces)
+	if [ ${#i[@]} = 0 ] && [ $MODE = menu ] &&
+		yes "No WiFi adapter found.\n\nThe built-in WiFi needs firmware that is copied from the stock system on this device. It is used for Bluetooth, too.\n\nCopy it now?"; then
+		info "Copying the firmware ..."
+		n=$(cloudkey-bluetooth 2>&1) || msg "$n"
+		for n in $(seq 15); do
+			mapfile -t i < <(interfaces)
+			[ ${#i[@]} = 0 ] || break
+			sleep 1
+		done
+	fi
+	case ${#i[@]} in
+		0) return 1 ;;
+		1) IF=${i[0]} ;;
+		*)	[ $MODE = menu ] || { IF=${i[0]}; return; }
+			for n in "${i[@]}"; do list+=("$n" "$(basename "$(readlink -f "$R/sys/class/net/$n/device/driver")")"); done
+			IF=$(ask --menu "Which WiFi adapter?" 14 70 5 "${list[@]}") || exit 0 ;;
+	esac
+}
+
+# --- Search: one line per network: signal, security, SSID as shown by iw (special characters as \xNN) ---
+parse_scan() {
+	awk '
+	function out() {
+		if (ssid == "") return
+		if (akm ~ /PSK/) sec = "WPA2"; else if (akm ~ /SAE/) sec = "WPA3"
+		else if (akm ~ /802\.1X|EAP/) sec = "Enterprise"; else if (akm != "") sec = "Other"
+		else sec = priv ? "WEP" : "Open"
+		if (!(ssid in best) || sig > best[ssid]) { best[ssid] = sig; s[ssid] = sec }
+	}
+	/^BSS /            { out(); ssid = akm = ""; priv = 0; sig = -100 }
+	/^\tsignal: /      { sig = int($2) }
+	/^\tcapability: /  { priv = /Privacy/ }
+	/^\tSSID: /        { ssid = substr($0, 8); if (ssid ~ /^(\\x00)+$/) ssid = "" }
+	/Authentication suites: / { sub(/.*suites: /, ""); akm = akm " " $0 }
+	/^\tCountry: /     { if ($2 ~ /^[A-Z][A-Z]$/) c[$2]++ }
+	END {
+		out()
+		for (x in best) print best[x] "\t" s[x] "\t" x
+		for (x in c) if (c[x] > m) { m = c[x]; cc = x }
+		if (cc != "") print "country\t" cc
+	}'
+}
+scan() {
+	local i
+	ip link set "$IF" up || return 1
+	for i in 1 2 3 4; do	# busy while the interface starts or is already searching
+		iw dev "$IF" scan 2>/dev/null > "$TMP/raw" && break
+		[ "$i" != 4 ] || return 1
+		sleep 2
+	done
+	parse_scan < "$TMP/raw" > "$TMP/all"
+	FOUND_COUNTRY=$(awk -F'\t' '$1=="country"{print $2}' "$TMP/all")
+	grep -v '^country' "$TMP/all" | sort -t$'\t' -k1,1nr | head -40 > "$TMP/list"
+}
+show() { printf '%b' "$1" | tr -d '\000-\037\177'; }	# readable, without control characters
+hex() { printf '%b' "$1" | od -An -v -tx1 | tr -d ' \n'; }
+quality() { local q=$((2 * ($1 + 100))); [ $q -le 100 ] || q=100; [ $q -ge 0 ] || q=0; printf '%3d%%' $q; }
+
+# --- Connect ---
+write_config() {	# SSID (hex), security, password, hidden
+	local key
+	case "$2" in
+		Open) key="key_mgmt=NONE" ;;
+		WPA3) key=$'key_mgmt=SAE\n\tieee80211w=2\n\tsae_password="'"$3"'"' ;;
+		*)	if [[ "$3" =~ ^[0-9a-fA-F]{64}$ ]]; then key="psk=$3"
+			else	# only the derived key is stored, not the password itself
+				key=$(wpa_passphrase "$(printf '%b' "$(sed 's/../\\x&/g' <<< "$1")")" <<< "$3" | sed -n 's/^\tpsk=/psk=/p')
+				[ -n "$key" ] || return 1
+			fi
+			key=$'key_mgmt=WPA-PSK\n\t'"$key" ;;
+	esac
+	mkdir -p "$R/etc/wpa_supplicant" "$R/etc/systemd/network"
+	(
+		umask 077
+		printf '# Created by cloudkey-wifi\nctrl_interface=DIR=/run/wpa_supplicant GROUP=root\ncountry=%s\n\nnetwork={\n\tssid=%s\n%s\t%s\n}\n' \
+			"$COUNTRY" "$1" "${4:+$'\tscan_ssid=1\n'}" "$key" > "$(conf).new"
+	) && mv "$(conf).new" "$(conf)" || return 1
+	printf '# Created by cloudkey-wifi\n[Match]\nName=%s\n\n[Link]\nRequiredForOnline=no\n\n[Network]\nDHCP=yes\n\n[DHCPv4]\nRouteMetric=2048\n\n[IPv6AcceptRA]\nRouteMetric=2048\n' "$IF" > "$(netfile)"
+}
+start() {
+	systemctl enable "wpa_supplicant@$IF" 2>/dev/null
+	systemctl restart "wpa_supplicant@$IF" && networkctl reload
+}
+stop() {
+	systemctl disable --now "wpa_supplicant@$IF" 2>/dev/null
+	rm -f "$(conf)" "$(netfile)"
+	networkctl reload
+	ip addr flush dev "$IF" 2>/dev/null
+	ip link set "$IF" down
+}
+connect() {	# SSID as shown by iw, security, hidden
+	local ssid=$1 sec=$2 hidden=${3:-} pw="" i ok="" why since name
+	name=$(show "$ssid")
+	case "$sec" in
+		Enterprise|WEP|Other) msg "\"$name\" uses a security type this program does not support."; return 1 ;;
+		WPA3)	if ! iw phy "phy$(cat "$R/sys/class/net/$IF/phy80211/index")" info | grep -q 'CMAC'; then
+				msg "\"$name\" only accepts WPA3, which this adapter does not support.\n\nAllow WPA2 in your router (often called \"WPA2 + WPA3\")."; return 1
+			fi ;;
+		Open)	yes "\"$name\" is not encrypted. Others can read along.\n\nConnect anyway?" || return 1 ;;
+	esac
+	while [ "$sec" != Open ]; do
+		pw=$(ask --passwordbox "Password for \"$name\":" 10 70) || return 1
+		if [[ "$pw" =~ ^[0-9a-fA-F]{64}$ ]] && [ "$sec" != WPA3 ]; then break; fi
+		if [ ${#pw} -ge 8 ] && [ ${#pw} -le 63 ] && ! grep -q '[^ -~]' <<< "$pw"; then break; fi
+		msg "A WiFi password has 8 to 63 characters (letters, digits and common special characters)."
+	done
+	COUNTRY=${FOUND_COUNTRY:-$(sed -n 's/^country=//p' "$(conf)" 2>/dev/null)}
+	until [[ "$COUNTRY" =~ ^[A-Z][A-Z]$ ]]; do
+		COUNTRY=$(ask --inputbox "Country code, it sets the allowed channels (for example DE, AT, US):" 10 70) || return 1
+		COUNTRY=${COUNTRY^^}
+	done
+
+	info "Connecting to \"$name\" ..."
+	trap '' HUP INT TERM	# finish or go back, even if this session runs over WiFi
+	rm -f "$TMP/conf" "$TMP/net"
+	[ ! -f "$(conf)" ] || cp -p "$(conf)" "$TMP/conf"
+	[ ! -f "$(netfile)" ] || cp -p "$(netfile)" "$TMP/net"
+	since=$(date '+%Y-%m-%d %H:%M:%S')
+	why="No answer from the network."
+	if write_config "$(hex "$ssid")" "$sec" "$pw" "$hidden" && start; then
+		for i in $(seq 30); do
+			if connected && [ -n "$(address)" ]; then ok=1; break; fi
+			if journalctl -q -u "wpa_supplicant@$IF" --since "$since" 2>/dev/null | grep -E 'WRONG_KEY|pre-shared key may be incorrect' > /dev/null; then
+				why="The password is probably wrong."; break
+			fi
+			sleep 1
+		done
+		[ -n "$ok" ] || ! connected || why="Connected, but the network did not assign an IP address."
+	else
+		why="The WiFi service could not be started."
+	fi
+	if [ -z "$ok" ]; then	# back to the previous network, if there was one
+		if [ -f "$TMP/conf" ]; then
+			cp -p "$TMP/conf" "$(conf)"
+			if [ -f "$TMP/net" ]; then cp -p "$TMP/net" "$(netfile)"; else rm -f "$(netfile)"; fi
+			start
+			why+="\n\nThe previous network was restored."
+		else
+			stop
+		fi
+	fi
+	trap - HUP INT TERM
+	if [ -z "$ok" ]; then msg "Could not connect to \"$name\".\n\n$why"; return 1; fi
+	msg "Connected to \"$name\".\n\nAddress: $(address)\n\nThe connection is restored after every start. The network cable has priority as long as it is plugged in."
+}
+choose_network() {
+	local list n sig sec ssid i
+	while :; do
+		info "Searching for networks ..."
+		scan || { msg "The search failed, please try again."; return; }
+		list=() n=0
+		while IFS=$'\t' read -r sig sec ssid; do
+			n=$((n + 1))
+			list+=("$n" "$(printf '%s  %-10s  %s' "$(quality "$sig")" "$sec" "$(show "$ssid")")")
+		done < "$TMP/list"
+		i=$(ask --ok-button Connect --cancel-button Back --menu "Choose a network:" 22 74 13 \
+			"${list[@]}" R "Search again" H "Hidden network ...") || return
+		case "$i" in
+			R) continue ;;
+			H)	ssid=$(ask --inputbox "Name of the hidden network:" 10 70) && [ -n "$ssid" ] || continue
+				ssid=${ssid//\\/\\x5c}
+				sec=$(ask --menu "Security:" 12 70 3 WPA2 "Password, also WPA2 + WPA3" WPA3 "Password, WPA3 only" Open "No password") || continue
+				connect "$ssid" "$sec" hidden && return ;;
+			*)	IFS=$'\t' read -r sig sec ssid < <(sed -n "${i}p" "$TMP/list")
+				connect "$ssid" "$sec" && return ;;
+		esac
+	done
+}
+
+# --- Status and off ---
+status() {
+	local l
+	echo "Adapter:  $IF"
+	l=$(iw dev "$IF" link)
+	if grep -q '^Connected' <<< "$l"; then
+		echo "Network:  $(show "$(sed -n 's/^\tSSID: //p' <<< "$l")")"
+		echo "Signal:   $(sed -n 's/^\tsignal: //p' <<< "$l")"
+		echo "Channel:  $(sed -n 's/^\tfreq: //p' <<< "$l" | cut -d. -f1) MHz"
+		echo "Rate:     $(sed -n 's/^\ttx bitrate: //p' <<< "$l")"
+		l=$(address); echo "Address:  ${l:-none}"
+	elif [ -f "$(conf)" ]; then echo "Not connected, a network is saved"
+	else echo "Not set up"; fi
+}
+
+for c in iw wpa_passphrase whiptail; do
+	command -v $c > /dev/null || die "A program is missing: sudo apt install iw wpasupplicant whiptail"
+done
+[ $MODE != menu ] || [ -n "$R" ] || { [ -t 0 ] && [ -t 1 ]; } || die "The menu needs a terminal"
+pick_interface || die "No WiFi adapter found"
+if [ $MODE = status ]; then status; exit 0; fi
+if [ $MODE = off ]; then stop; echo "WiFi is off, the saved network was deleted."; exit 0; fi
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+FOUND_COUNTRY="" COUNTRY=""
+while :; do
+	C=$(ask --cancel-button Quit --menu "$(status)" 20 70 4 \
+		1 "Search and connect" 2 "Refresh this page" 3 "Turn WiFi off and delete the network") || exit 0
+	case "$C" in
+		1) choose_network ;;
+		3) ! yes "Disconnect and delete the saved network?\n\nIf you are connected over WiFi, you need the network cable afterwards." || stop ;;
+	esac
+done

@@ -15,11 +15,12 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | eMMC, CPU frequency scaling, real-time clock, serial console | works |
 | Debian on the SATA drive, emergency system on the eMMC | works |
 | External USB-C port | works, USB 2.0 only |
-| Bluetooth | works after [setup](#bluetooth), pairing untested |
+| WiFi | works after [setup](#wifi-and-bluetooth), 2.4 GHz, about 15-20 Mbit/s; 5 GHz untested |
+| Bluetooth | works after [setup](#wifi-and-bluetooth), pairing untested |
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
-| Front display, LEDs, reset button, built-in WiFi, TRIM | not supported |
+| Front display, LEDs, reset button, TRIM | not supported |
 | Installer | tested on one device |
 
 ## Installation
@@ -115,23 +116,38 @@ dd if=/tmp/d/var/lib/cloudkey/boot-previous.img of=/dev/mmcblk0p42 bs=512k seek=
 umount /tmp/d && sync && reboot
 ```
 
-## Bluetooth
+## WiFi and Bluetooth
 
-The built-in Bluetooth needs proprietary firmware that must not be redistributed here. This command
-copies it from the stock system, which is still on the eMMC of your device:
+Both need proprietary firmware that must not be redistributed here. It is copied from the stock system,
+which is still on the eMMC of your device.
+
+**WiFi:** this opens a menu to copy the firmware, search for networks and connect:
 
 ```sh
-sudo cloudkey-bluetooth --try   # only until the next reboot
-sudo cloudkey-bluetooth         # permanently
+sudo cloudkey-wifi
+```
+
+`--status` shows the connection, `--off` deletes it. The network cable has priority as long as it is
+plugged in. WPA2 networks work, the built-in WiFi does not support WPA3. It is much slower than the
+cable (about 15-20 Mbit/s download) and good enough for small services. USB WiFi adapters can be set up with the same menu.
+The emergency system on the eMMC only knows the WiFi network if it was set up before the move to the drive.
+
+**Bluetooth:**
+
+```sh
+sudo cloudkey-bluetooth         # --try: only until the next reboot
 sudo apt install bluez && bluetoothctl
 ```
 
-`sudo cloudkey-bluetooth --remove` deletes the firmware again. Systems older than v0.3.0 need the
-script as well:
+`sudo cloudkey-bluetooth --remove` deletes the firmware for both again. Systems older than v0.3.0 need
+the current kernel (see [Updates](#updates)) and the programs:
 
 ```sh
-sudo curl -fLo /usr/local/sbin/cloudkey-bluetooth https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/cloudkey-bluetooth
-sudo chmod 755 /usr/local/sbin/cloudkey-bluetooth
+sudo apt install -y curl iw wpasupplicant whiptail wireless-regdb
+for f in cloudkey-bluetooth cloudkey-wifi; do
+  sudo curl -fLo /usr/local/sbin/$f https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/$f
+  sudo chmod 755 /usr/local/sbin/$f
+done
 ```
 
 ## Additional USB hardware
@@ -144,7 +160,7 @@ Ethernet, camera and audio devices are included as modules, but have not been te
 WiFi and Bluetooth adapters mostly need firmware that is not part of the image:
 
 ```sh
-sudo apt install wpasupplicant firmware-realtek   # or firmware-mediatek, firmware-atheros
+sudo apt install firmware-realtek   # or firmware-mediatek, firmware-atheros
 ```
 
 ## Building
@@ -161,7 +177,7 @@ Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstr
 3. **Root filesystem:** `rootfs/build.sh release/modules.tar.gz` (optionally with your own `authorized_keys` file)
 4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
-The scripts in `tests/` check installer, updater and Bluetooth setup against a simulated device.
+The scripts in `tests/` check installer, updater, WiFi and Bluetooth setup against a simulated device.
 Hardware details: [docs/hardware.md](docs/hardware.md)
 
 ## Credits and licenses

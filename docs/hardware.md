@@ -26,12 +26,18 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
   recovery. The SuperSpeed side stays in Rx.Detect, the pairs are probably not wired. The second
   USB-C port is for power only.
 
-## Bluetooth
+## WiFi and Bluetooth
 
 The WCNSS core of the SoC works with `qcom_wcnss_pil`, `wcnss_ctrl` and `btqcomsmd` (patch 8). The radio chip
 is assumed to be a WCN3660B, this is not verified. The firmware (`wcnss.*`,
 `WCNSS_qcom_wlan_nv.bin`) is in the stock `rootfs` partition and is copied from there by `cloudkey-bluetooth`.
-Scanning was tested, pairing was not. The WiFi part of the same chip is disabled and untested.
+Bluetooth: scanning was tested, pairing was not.
+
+WiFi uses `wcn36xx` (patch 9) and the same firmware. Measured on 2.4 GHz, 40 MHz channel, -47 to -53 dBm,
+WPA2: 15-18 Mbit/s download, 9-15 Mbit/s upload. With power saving the response time to the router was
+65 ms instead of 1.2 ms (median), therefore it is off by default (`CONFIG_CFG80211_DEFAULT_PS`). Turning
+Bluetooth off makes no difference. Single connections still take up to a second. The driver does not
+support WPA3 (no management frame protection). 5 GHz and the access point mode are untested.
 
 ## GPIOs
 

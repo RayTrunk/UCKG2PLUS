@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turns on the Bluetooth of the UniFi Cloud Key Gen2 Plus. The firmware must not be redistributed,
+# Turns on Bluetooth and WiFi of the UniFi Cloud Key Gen2 Plus. The firmware must not be redistributed,
 # so it is copied from the stock system, which is still on the rootfs partition of the eMMC.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin
@@ -13,8 +13,8 @@ NV=wlan/prima/WCNSS_qcom_wlan_nv.bin
 usage() {
 	cat <<-END
 	Usage: cloudkey-bluetooth [option]
-	  (none)    install the firmware permanently and start Bluetooth
-	  --try     start Bluetooth only until the next reboot, nothing is installed
+	  (none)    install the firmware permanently and start Bluetooth and WiFi
+	  --try     start them only until the next reboot, nothing is installed
 	  --remove  remove the installed firmware
 	END
 }
@@ -32,7 +32,7 @@ esac
 if [ $MODE = remove ]; then
 	rm -f "$DEST"/wcnss.mdt "$DEST"/wcnss.b[0-9][0-9] "$DEST/$NV"
 	for d in "$DEST/wlan/prima" "$DEST/wlan" "$DEST"; do rmdir "$d" 2>/dev/null || break; done
-	echo "The firmware was removed. Bluetooth stays off after the next reboot."
+	echo "The firmware was removed. Bluetooth and WiFi stay off after the next reboot."
 	exit 0
 fi
 
@@ -75,6 +75,7 @@ for _ in $(seq 20); do
 				echo "Bluetooth is running: ${h##*/}"
 				[ $MODE = try ] || echo "It starts automatically from now on."
 				command -v bluetoothctl > /dev/null || echo "To use it: sudo apt install bluez"
+				[ $MODE = try ] || echo "WiFi: sudo cloudkey-wifi"
 				exit 0 ;;
 		esac
 	done
