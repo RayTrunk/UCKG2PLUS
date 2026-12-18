@@ -31,10 +31,14 @@ image boot.img "$CMDLINE"
 image boot-nobatt.img "$CMDLINE ck_gpio_battery.disconnect=1"
 gzip -9 -n -c "$ROOTFS" > "$OUT/rootfs.ext4.gz"
 cp installer/install.sh "$OUT/"
+for f in whiptail terminfo.tar.gz whiptail-SOURCES.txt; do	# dialogs of the installer, see tools/build-whiptail.sh
+	[ -s "$OUT/$f" ] || { echo "$f is missing, run tools/build-whiptail.sh"; exit 1; }
+done
 
 cd "$OUT"
-sha256sum boot.img boot-nobatt.img modules.tar.gz rootfs.ext4.gz > SHA256SUMS
+sha256sum boot.img boot-nobatt.img modules.tar.gz rootfs.ext4.gz whiptail terminfo.tar.gz > SHA256SUMS
 echo "$(sha256sum < "$ROOTFS" | cut -d' ' -f1)  rootfs.ext4" >> SHA256SUMS
 for f in boot.img boot-nobatt.img; do echo "$f $(stat -c %s $f)"; done > SIZES
 echo "rootfs.ext4 $(stat -c %s "$ROOTFS")" >> SIZES
+echo "rootfs.ext4.gz $(stat -c %s rootfs.ext4.gz)" >> SIZES
 ls -la "$OUT"

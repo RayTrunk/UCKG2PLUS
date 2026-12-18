@@ -51,11 +51,15 @@ You need a computer in the same network, Python 3 and a telnet client (e.g. PuTT
    wget -O /tmp/i http://PC-IP:8000/install.sh && sh /tmp/i http://PC-IP:8000
    ```
 
-   If the backup battery is defective, append ` nobatt` to keep it disconnected.
-5. Choose a username and password. If there is a drive of at least 16 GB in the SATA bay, you can type
-   `ERASE` to run Debian from it, see [Debian on the SATA drive](#debian-on-the-sata-drive).
-   Confirm with `YES` and wait for `DONE`. Then type `reboot`.
+   If the backup battery is defective, append ` nobatt` to keep it disconnected. The installer shows
+   dialogs like the Debian installer (arrow keys, Tab and Enter). Append ` text` for plain questions
+   instead; they are also used if the dialogs cannot be shown.
+5. Choose a username and password. If there is a drive of at least 16 GB in the SATA bay, you can use
+   it for Debian after typing `ERASE`, see [Debian on the SATA drive](#debian-on-the-sata-drive).
+   Confirm the summary with *Install* (in text mode: type `YES`) and restart at the end.
 6. Log in with `ssh USERNAME@IP`. The user may use `sudo`, `root` stays locked.
+7. Run `sudo cloudkey-config` to set the time zone (the default is UTC) and, if you like, a fixed address,
+   see [Settings](#settings).
 
 If the installer prints `ERROR`, read the message before rebooting. The recovery is never
 overwritten, so you can always return to it and install again.
@@ -67,6 +71,17 @@ you trust and do not leave the device in recovery mode.
 
 The recovery also has a web page (`http://IP`) for uploading the official firmware. This should
 restore the original system, but it has not been tested with this project.
+
+## Settings
+
+```sh
+sudo cloudkey-config
+```
+
+A menu for the device name, password, time zone, time servers and language, a fixed address for the
+network cable, WiFi, the SATA drive, kernel updates and the backup battery. A new fixed address must be
+confirmed: without an answer within 3 minutes the previous setting returns, so a typo does not lock you
+out. Confirm by running `sudo cloudkey-config` again at the new address.
 
 ## Debian on the SATA drive
 
@@ -175,7 +190,9 @@ Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstr
 2. **lk2nd:** clone `lk2nd/UPSTREAM`, check out `lk2nd/BASE_COMMIT`, `git apply` the patch, then run
    `make TOOLCHAIN_PREFIX=arm-none-eabi- LK2ND_QCDTBS="" lk2nd-msm8953`
 3. **Root filesystem:** `rootfs/build.sh release/modules.tar.gz` (optionally with your own `authorized_keys` file)
-4. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
+4. **Dialogs of the installer:** `tools/build-whiptail.sh` builds a static `whiptail` for the recovery
+   from the Debian source (sources: `whiptail-SOURCES.txt` in the release)
+5. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
 The scripts in `tests/` check installer, updater, WiFi and Bluetooth setup against a simulated device.
 Hardware details: [docs/hardware.md](docs/hardware.md)
