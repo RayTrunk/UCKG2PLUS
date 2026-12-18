@@ -28,7 +28,8 @@ timedatectl() {
 		set-timezone) log timezone "$2" ;;
 	esac
 }
-apt-get() { log apt-get "$@"; mkdir -p "$W/r/usr/share/i18n"; printf 'de_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\nen_US.UTF-8 UTF-8\n' > "$W/r/usr/share/i18n/SUPPORTED"; printf '# de_DE.UTF-8 UTF-8\n# en_US.UTF-8 UTF-8\n' > "$W/r/etc/locale.gen"; }
+sh() { if [ "$1" = -c ]; then shift; bash -c "$@"; else command sh "$@"; fi; }
+apt-get() { log apt-get "$@"; [ "$1" = update ] && return 0; mkdir -p "$W/r/usr/share/i18n"; printf 'de_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\nen_US.UTF-8 UTF-8\n' > "$W/r/usr/share/i18n/SUPPORTED"; printf '# de_DE.UTF-8 UTF-8\n# en_US.UTF-8 UTF-8\n' > "$W/r/etc/locale.gen"; }
 locale-gen() { log locale-gen; }
 update-locale() { mkdir -p "$W/r/etc/default"; echo "$1" > "$W/r/etc/default/locale"; }
 passwd() { log passwd "$@"; }
@@ -36,7 +37,8 @@ clear() { :; }
 cloudkey-ssd() { echo "Debian is running from the eMMC."; log cloudkey-ssd "$@"; }
 cloudkey-wifi() { log cloudkey-wifi "$@"; }
 cloudkey-update() { log cloudkey-update "$@"; }
-export -f whiptail log ip resolvectl systemctl systemd-run networkctl hostnamectl timedatectl apt-get locale-gen update-locale passwd clear cloudkey-ssd cloudkey-wifi cloudkey-update
+cloudkey-blue() { log cloudkey-blue "$@"; }
+export -f sh cloudkey-blue whiptail log ip resolvectl systemctl systemd-run networkctl hostnamectl timedatectl apt-get locale-gen update-locale passwd clear cloudkey-ssd cloudkey-wifi cloudkey-update
 setup() {
 	rm -rf "$W/r" "$W/shown" "$W/log"; export CK_TESTROOT=$W/r
 	mkdir -p "$W"/r/sys/class/net/{eth0/device,wlan0/device,wlan0/phy80211,lo} "$W"/r/{etc/systemd/network,proc}
@@ -77,11 +79,12 @@ setup; run 1 4 'a;b' "ptbtime1.ptb.de ptbtime2.ptb.de" - -
 check "time servers" 'grep -qx "NTP=ptbtime1.ptb.de ptbtime2.ptb.de" $W/r/etc/systemd/timesyncd.conf.d/cloudkey.conf && logged "systemctl restart systemd-timesyncd" && shown "Only names"'
 run 1 4 "" - -; check "empty: back to the servers of Debian" '[ ! -e $W/r/etc/systemd/timesyncd.conf.d/cloudkey.conf ]'
 setup; run 1 5 yes de_DE.UTF-8 - -
-check "language" 'logged "apt-get install -y locales" && grep -qx "de_DE.UTF-8 UTF-8" $W/r/etc/locale.gen && grep -qx "# en_US.UTF-8 UTF-8" $W/r/etc/locale.gen && grep -qx LANG=de_DE.UTF-8 $W/r/etc/default/locale && logged locale-gen && ! shown "ISO-8859-1"'
+check "language" 'logged "apt-get update -q" && [ "$(grep -n "apt-get" $W/log | head -1 | grep -c update)" = 1 ] && logged "apt-get install -y locales" && grep -qx "de_DE.UTF-8 UTF-8" $W/r/etc/locale.gen && grep -qx "# en_US.UTF-8 UTF-8" $W/r/etc/locale.gen && grep -qx LANG=de_DE.UTF-8 $W/r/etc/default/locale && logged locale-gen && ! shown "ISO-8859-1"'
 setup; SUDO_USER=root run 1 2 nobody_xyz - -; check "unknown user" 'shown "There is no user" && ! logged passwd'
 setup; SUDO_USER=root run 1 2 root - -; check "password" 'logged "passwd root"'
 setup; run 5 6 yes - -; check "disconnect the battery" 'logged "cloudkey-update --no-battery"'
 setup; echo "root=x ck_gpio_battery.disconnect=1" > $W/r/proc/cmdline; run 5 6 yes - -; check "use the battery again" 'logged "cloudkey-update --battery"'
+setup; run 5 2 - -; check "Bluetooth menu" 'logged cloudkey-blue'
 setup; run 3 4 1 - -; check "WiFi and storage call the other programs" 'logged cloudkey-wifi && logged "cloudkey-ssd --status" && logged "cloudkey-ssd" && [ "$(grep -c cloudkey-ssd $W/log)" = 3 ]'
 setup; rm -r "$W/r/sys/class/net/eth0"; run 2 -; check "without a network card" 'shown "No network card found"'
 OPT=--foo run; check "unknown option" '[ $RC = 2 ]'

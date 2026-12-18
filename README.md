@@ -147,19 +147,21 @@ plugged in. WPA2 networks work, the built-in WiFi does not support WPA3. It is m
 cable (about 15-20 Mbit/s download) and good enough for small services. USB WiFi adapters can be set up with the same menu.
 The emergency system on the eMMC only knows the WiFi network if it was set up before the move to the drive.
 
-**Bluetooth:**
+**Bluetooth:** this opens a menu to copy the firmware, install the Bluetooth programs, search for devices,
+pair, connect and remove them:
 
 ```sh
-sudo cloudkey-bluetooth         # --try: only until the next reboot
-sudo apt install bluez && bluetoothctl
+sudo cloudkey-blue
 ```
 
-`sudo cloudkey-bluetooth --remove` deletes the firmware for both again. Systems older than v0.3.0 need
+`--list` shows the paired devices. Without the menu: `sudo cloudkey-bluetooth` only copies the firmware
+and starts the adapter (`--try`: until the next reboot), then use `bluetoothctl` of the package `bluez`.
+`sudo cloudkey-bluetooth --remove` deletes the firmware for WiFi and Bluetooth again. Systems older than v0.3.0 need
 the current kernel (see [Updates](#updates)) and the programs:
 
 ```sh
 sudo apt install -y curl iw wpasupplicant whiptail wireless-regdb
-for f in cloudkey-bluetooth cloudkey-wifi; do
+for f in cloudkey-bluetooth cloudkey-blue cloudkey-wifi cloudkey-config; do
   sudo curl -fLo /usr/local/sbin/$f https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/$f
   sudo chmod 755 /usr/local/sbin/$f
 done
@@ -194,7 +196,7 @@ Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstr
    from the Debian source (sources: `whiptail-SOURCES.txt` in the release)
 5. **Release files:** `tools/build-release.sh KERNEL_TREE LK2ND_IMG ROOTFS_EXT4`
 
-The scripts in `tests/` check installer, updater, WiFi and Bluetooth setup against a simulated device.
+The scripts in `tests/` check the installer and all `cloudkey-*` programs against a simulated device.
 Hardware details: [docs/hardware.md](docs/hardware.md)
 
 ## Credits and licenses

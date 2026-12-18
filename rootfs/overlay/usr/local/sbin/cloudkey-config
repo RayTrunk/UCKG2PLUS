@@ -29,6 +29,9 @@ esac
 ask() { whiptail --title "$TITLE" "$@" 3>&1 1>&2 2>&3; }
 msg() { whiptail --title "$TITLE" --msgbox "$1" 16 72; }
 yes() { whiptail --title "$TITLE" --yesno "$1" 16 72; }
+install_pkg() {	# install Debian packages, the package lists of a new system are still empty
+	term sh -c 'echo "Updating the package lists ..."; apt-get update -q && apt-get install -y "$@"' sh "$@"
+}
 term() {	# run a program outside of the menu
 	clear
 	"$@"
@@ -174,7 +177,7 @@ locale_menu() {
 	local list=() l cur
 	if [ ! -f "$R/usr/share/i18n/SUPPORTED" ]; then
 		yes "Languages other than English need the package \"locales\" (about 20 MB).\n\nInstall it now?" || return
-		term apt-get install -y locales
+		install_pkg locales
 		[ -f "$R/usr/share/i18n/SUPPORTED" ] || return
 	fi
 	cur=$(sed -n 's/^LANG=//p' "$R/etc/default/locale" 2>/dev/null | tr -d '"')
@@ -211,7 +214,7 @@ hardware_menu() {
 		6 "Backup battery: $(battery)") ; do
 		case $c in
 			1) cloudkey-wifi ;;
-			2) term cloudkey-bluetooth ;;
+			2) cloudkey-blue ;;
 			3) term cloudkey-update --check ;;
 			4) term cloudkey-update ;;
 			5) term cloudkey-update --rollback ;;

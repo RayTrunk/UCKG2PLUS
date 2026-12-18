@@ -1,0 +1,137 @@
+#!/bin/bash
+# Bluetooth devices for the UniFi Cloud Key Gen2 Plus: search, pair, connect, disconnect, remove.
+# Uses bluez. The firmware of the built-in Bluetooth is set up by cloudkey-bluetooth.
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin LC_ALL=C.UTF-8
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+TITLE="Cloud Key Bluetooth"
+SEARCH=15	# seconds
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-blue [option]
+	  (none)   menu: search, pair, connect and remove devices
+	  --list   show the paired devices
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+MODE=menu
+case "${1:-}" in
+	"") ;;
+	--list) MODE=list ;;
+	-h|--help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+
+ask() { whiptail --title "$TITLE" "$@" 3>&1 1>&2 2>&3; }
+msg() { whiptail --title "$TITLE" --msgbox "$1" 14 70; }
+yes() { whiptail --title "$TITLE" --yesno "$1" 14 70; }
+info() { TERM="${TERM/xterm*/linux}" whiptail --title "$TITLE" --infobox "$1" 8 70; }
+term() {	# run a program outside of the menu
+	clear
+	"$@"
+	echo
+	read -rp "Press Enter to return to the menu " _ || true
+}
+bt() { bluetoothctl "$@" 2>/dev/null; }
+show() { tr -d '\000-\037\177' <<< "$1"; }	# names come from the devices: no control characters
+devices() {	# "MAC<TAB>name" of all known devices, or of the paired ones with "Paired"
+	bt devices ${1:-} | awk '$1 == "Device" && $2 ~ /^([0-9A-F][0-9A-F]:){5}[0-9A-F][0-9A-F]$/ {
+		m = $2; $1 = $2 = ""; sub(/^ +/, ""); print m "\t" $0 }'
+}
+state() {	# connected, paired or new
+	local i; i=$(bt info "$1")
+	if grep -q 'Connected: yes' <<< "$i"; then echo connected
+	elif grep -q 'Paired: yes' <<< "$i"; then echo paired
+	else echo new; fi
+}
+powered() { bt show | grep -q 'Powered: yes'; }
+
+# --- Requirements: firmware, bluez, adapter switched on ---
+adapter() { ls "$R/sys/class/bluetooth" 2>/dev/null | grep -q .; }
+prepare() {
+	local i
+	if ! adapter; then
+		[ $MODE = menu ] && yes "No Bluetooth adapter found.\n\nThe built-in Bluetooth needs firmware that is copied from the stock system on this device. It is used for WiFi, too.\n\nCopy it now?" || return 1
+		term cloudkey-bluetooth
+		for i in $(seq 10); do adapter && break; sleep 1; done
+		adapter || return 1
+	fi
+	if ! command -v bluetoothctl > /dev/null; then
+		[ $MODE = menu ] && yes "The Bluetooth programs (package bluez, about 5 MB) are not installed yet.\n\nInstall them now?" || return 1
+		term sh -c 'echo "Updating the package lists ..."; apt-get update -q && apt-get install -y bluez'
+		command -v bluetoothctl > /dev/null || return 1
+	fi
+	systemctl is-active -q bluetooth || systemctl enable --now bluetooth 2>/dev/null
+	for i in $(seq 10); do bt show | grep -q Controller && break; sleep 1; done
+	powered || bt power on > /dev/null
+}
+
+# --- Actions ---
+search() {
+	local list=() m n before c
+	before=$(devices Paired | cut -f1)
+	info "Searching for devices for $SEARCH seconds ...\n\nPut the device into pairing mode now."
+	bt --timeout $SEARCH scan on > /dev/null
+	while IFS=$'\t' read -r m n; do
+		grep -qx "$m" <<< "$before" && continue
+		list+=("$m" "$(show "$n")")
+	done < <(devices)
+	[ ${#list[@]} -gt 0 ] || { msg "No new devices found.\n\nIs the device in pairing mode and close by?"; return; }
+	c=$(ask --ok-button Pair --cancel-button Back --menu "Devices found:" 20 74 10 "${list[@]}") || return
+	pair "$c"
+}
+pair() {
+	local m=$1 name
+	name=$(show "$(devices | awk -F'\t' -v m="$m" '$1 == m {print $2}')")
+	clear
+	echo "Pairing with ${name:-$m} ..."
+	echo "If the device shows a code, confirm it there and type yes here."
+	echo
+	timeout 60 bluetoothctl --agent KeyboardDisplay pair "$m"
+	if [ "$(state "$m")" = new ]; then
+		echo; read -rp "Pairing failed. Press Enter to return to the menu " _ || true
+		return 1
+	fi
+	bt trust "$m" > /dev/null
+	bt connect "$m" > /dev/null
+	msg "\"${name:-$m}\" is paired$([ "$(state "$m")" = connected ] && echo " and connected").\n\nIt connects again automatically when it is switched on."
+}
+device_menu() {	# MAC
+	local m=$1 c s name
+	name=$(show "$(devices | awk -F'\t' -v m="$m" '$1 == m {print $2}')")
+	s=$(state "$m")
+	c=$(ask --cancel-button Back --menu "$name ($m): $s" 14 70 3 \
+		1 "$([ "$s" = connected ] && echo Disconnect || echo Connect)" 2 "Remove (pair again to use it)") || return
+	case $c in
+		1)	if [ "$s" = connected ]; then bt disconnect "$m" > /dev/null; msg "\"$name\" is disconnected."
+			else
+				info "Connecting to \"$name\" ..."
+				bt connect "$m" > /dev/null
+				[ "$(state "$m")" = connected ] && msg "\"$name\" is connected." ||
+					msg "Could not connect to \"$name\".\n\nIs it switched on and close by? Some devices only connect by themselves."
+			fi ;;
+		2) ! yes "Remove \"$name\"?" || { bt remove "$m" > /dev/null; msg "\"$name\" was removed."; } ;;
+	esac
+}
+
+command -v whiptail > /dev/null || [ $MODE = list ] || die "A program is missing: sudo apt install whiptail"
+[ $MODE = list ] || [ -n "$R" ] || { [ -t 0 ] && [ -t 1 ]; } || die "The menu needs a terminal"
+prepare || die "Bluetooth is not ready"
+if [ $MODE = list ]; then
+	while IFS=$'\t' read -r m n; do echo "$m  $(state "$m")  $(show "$n")"; done < <(devices Paired)
+	exit 0
+fi
+while :; do
+	list=()
+	while IFS=$'\t' read -r m n; do list+=("$m" "$(printf '%-10s %s' "$(state "$m")" "$(show "$n")")"); done < <(devices Paired)
+	powered && p=on || p=off
+	c=$(ask --cancel-button Quit --menu "Bluetooth is $p. Paired devices:" 20 74 10 \
+		"${list[@]}" S "Search for new devices" P "Turn Bluetooth $([ $p = on ] && echo off || echo on)") || exit 0
+	case "$c" in
+		S) search ;;
+		P) bt power $([ $p = on ] && echo off || echo on) > /dev/null ;;
+		*) device_menu "$c" ;;
+	esac
+done
