@@ -16,7 +16,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Debian on the SATA drive, emergency system on the eMMC | works |
 | External USB-C port | works, USB 2.0 only |
 | WiFi | works after [setup](#wifi-and-bluetooth), 2.4 GHz, about 15-20 Mbit/s; 5 GHz untested |
-| Bluetooth | works after [setup](#wifi-and-bluetooth), pairing untested |
+| Bluetooth | works after [setup](#wifi-and-bluetooth) |
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |

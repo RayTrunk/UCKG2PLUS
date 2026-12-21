@@ -25,6 +25,8 @@ HOOKS=(
   --customize-hook="touch \"\$1/etc/cloudkey-firstboot\""
   --customize-hook="chroot \"\$1\" systemctl enable systemd-networkd systemd-resolved systemd-timesyncd ssh cloudkey-firstboot"
   --customize-hook="ln -sf /run/systemd/resolve/stub-resolv.conf \"\$1/etc/resolv.conf\""
+  # DNS settings of the build computer, saved by the systemd-resolved package
+  --customize-hook="rm -f \"\$1/etc/.resolv.conf.systemd-resolved.bak\""
 )
 if [ -n "$KEYS" ]; then
   HOOKS+=(--customize-hook="mkdir -p -m 700 \"\$1/root/.ssh\"" --customize-hook="upload $KEYS /root/.ssh/authorized_keys" --customize-hook="chmod 600 \"\$1/root/.ssh/authorized_keys\"")
