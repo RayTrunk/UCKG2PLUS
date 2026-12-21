@@ -20,7 +20,9 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
-| Front display, LEDs, reset button, TRIM | not supported |
+| Front LEDs | work, show the [state of the system](#front-leds) |
+| Reset button | works as an input device, no function assigned |
+| Front display, TRIM | not supported |
 | Installer | tested on one device |
 
 ## Installation
@@ -79,7 +81,7 @@ sudo cloudkey-config
 ```
 
 A menu for the device name, password, time zone, time servers and language, a fixed address for the
-network cable, WiFi, the SATA drive, kernel updates and the backup battery. A new fixed address must be
+network cable, WiFi, the SATA drive, the front LEDs, kernel updates and the backup battery. A new fixed address must be
 confirmed: without an answer within 3 minutes the previous setting returns, so a typo does not lock you
 out. Confirm by running `sudo cloudkey-config` again at the new address.
 
@@ -98,6 +100,28 @@ when the drive is missing or its filesystem cannot be repaired, and shows a noti
 passwords there are as old as the move. Damage inside the system on the drive is not detected: switch
 the device off, remove the drive and start again to get to the emergency system.
 `sudo cloudkey-ssd --disable` returns to the eMMC permanently.
+
+## Front LEDs
+
+| LED | Meaning |
+|---|---|
+| Blue | starting or shutting down |
+| White | ready |
+| Blue, blinking | a service has failed, `systemctl --failed` shows which one |
+
+`sudo cloudkey-led off` turns them off, `sudo cloudkey-led on 20` turns them on with a brightness of 1 to 255.
+Both are also in `cloudkey-config` under "Hardware and kernel". This needs a kernel newer than v0.3.0.
+
+Systems installed with v0.3.0 or older also need the programs:
+
+```sh
+U=https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay
+for f in cloudkey-led cloudkey-config; do
+  sudo curl -fLo /usr/local/sbin/$f $U/usr/local/sbin/$f && sudo chmod 755 /usr/local/sbin/$f
+done
+sudo curl -fLo /etc/systemd/system/cloudkey-led.service $U/etc/systemd/system/cloudkey-led.service
+sudo systemctl daemon-reload && sudo cloudkey-led on
+```
 
 ## Updates
 
@@ -206,6 +230,7 @@ Hardware details: [docs/hardware.md](docs/hardware.md)
 
 Built on [msm8953-mainline/linux](https://github.com/msm8953-mainline/linux),
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) and [Debian](https://www.debian.org).
+The LED and button patches are by David Girard (DebKey), the idea of the LED states is from Craig O'Toole.
 The scripts and documentation in this repository are under the [MIT license](LICENSE). This does not
 cover `kernel/` (GPL-2.0, individual files as marked) and `lk2nd/` (license of lk2nd). The kernel,
 lk2nd and the Debian packages in the released images keep their own licenses. The sources for the

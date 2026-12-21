@@ -23,7 +23,7 @@ HOOKS=(
   --customize-hook="chroot \"\$1\" update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream"
   --customize-hook="rm -f \"\$1\"/etc/ssh/ssh_host_*"
   --customize-hook="touch \"\$1/etc/cloudkey-firstboot\""
-  --customize-hook="chroot \"\$1\" systemctl enable systemd-networkd systemd-resolved systemd-timesyncd ssh cloudkey-firstboot"
+  --customize-hook="chroot \"\$1\" systemctl enable systemd-networkd systemd-resolved systemd-timesyncd ssh cloudkey-firstboot cloudkey-led"
   --customize-hook="ln -sf /run/systemd/resolve/stub-resolv.conf \"\$1/etc/resolv.conf\""
   # DNS settings of the build computer, saved by the systemd-resolved package
   --customize-hook="rm -f \"\$1/etc/.resolv.conf.systemd-resolved.bak\""

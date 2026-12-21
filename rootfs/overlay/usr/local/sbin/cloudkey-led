@@ -1,0 +1,93 @@
+#!/bin/bash
+# Shows the state of the system with the front LEDs of the UniFi Cloud Key Gen2 Plus:
+# blue = starting or shutting down, white = ready, blinking blue = a service has failed.
+# The idea is from the front panel service of Craig O'Toole.
+set -uo pipefail
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+LEDS="$R/sys/class/leds"
+CONF="$R/etc/default/cloudkey-led"
+DEFAULT=128	# brightness, 1 to 255
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-led [command]
+	  (none)           show the setting
+	  on [BRIGHTNESS]  turn the LEDs on, now and at every start (1 to 255, default $DEFAULT)
+	  off              turn them off permanently
+	  run              used by cloudkey-led.service
+	Blue: starting or shutting down. White: ready. Blinking blue: a service has failed,
+	"systemctl --failed" shows which one.
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+valid() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$1" -le 255 ]; }
+brightness() {	# read only, the file is not executed
+	local b
+	b=$(sed -n 's/^BRIGHTNESS=//p' "$CONF" 2>/dev/null | tail -1)
+	if valid "$b"; then echo "$b"; else echo $DEFAULT; fi
+}
+present() {	# both LEDs, and not those of another device
+	grep -qs '^DRIVER=lp5562$' "$LEDS/blue/device/uevent" && grep -qs '^DRIVER=lp5562$' "$LEDS/white/device/uevent"
+}
+led() {	# name, brightness, trigger
+	echo none > "$LEDS/$1/trigger"
+	echo "$2" > "$LEDS/$1/brightness"
+	[ "$3" = none ] || echo "$3" > "$LEDS/$1/trigger"
+}
+show() {
+	case "$1" in
+		ready) led blue 0 none; led white "$B" none ;;
+		busy) led white 0 none; led blue "$B" none ;;
+		error) led white 0 none; led blue "$B" timer ;;	# half a second on, half a second off
+		off) led blue 0 none; led white 0 none ;;
+	esac
+}
+state() { systemctl is-system-running 2>/dev/null; }
+end() {
+	if [ "$(state)" = stopping ]; then show busy; else show off; fi
+	exit 0
+}
+run() {
+	local i old="" new pause
+	for i in {1..30}; do	# the driver is loaded during the start
+		present && break
+		sleep ${R:+0.}1
+	done
+	present || { echo "This kernel has no front LEDs"; exit 0; }
+	B=$(brightness)
+	trap end TERM INT
+	while :; do
+		pause=10
+		case "$(state)" in
+			initializing|starting) new=busy pause=1 ;;
+			running) new=ready ;;
+			degraded|maintenance) new=error ;;
+			stopping) new=busy ;;
+			*) new=$old ;;
+		esac
+		[ "$new" = "$old" ] || show "$new"
+		old=$new
+		[ -z "$R" ] || pause=0.1
+		sleep $pause & wait $!	# a signal ends only "wait" at once
+	done
+}
+
+case "${1:-}" in
+	"")
+		if ! present; then echo "LEDs: not supported by this kernel"
+		elif systemctl is-active -q cloudkey-led; then echo "LEDs: on, brightness $(brightness)"
+		else echo "LEDs: off"; fi
+		exit 0 ;;
+	on) [ $# = 1 ] || valid "$2" || { usage >&2; exit 2; } ;;
+	off|run) ;;
+	-h|--help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+case "$1" in
+	on)
+		[ $# = 1 ] || printf '# Created by cloudkey-led, 1 to 255\nBRIGHTNESS=%s\n' "$2" > "$CONF" || exit 1
+		systemctl enable -q cloudkey-led && systemctl restart cloudkey-led ;;
+	off) systemctl disable -q --now cloudkey-led ;;
+	run) run ;;
+esac

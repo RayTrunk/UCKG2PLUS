@@ -207,11 +207,18 @@ storage_menu() {
 		case $c in 1) term cloudkey-ssd ;; 2) term df -h -x tmpfs -x devtmpfs ;; esac
 	done
 }
+led_menu() {
+	local c
+	c=$(ask --cancel-button Back --menu "$(cloudkey-led)\n\nWhite: ready. Blue: starting or shutting down.\nBlinking blue: a service has failed." 17 72 4 \
+		1 "Off" 2 "Dim" 3 "Normal" 4 "Bright") || return
+	case $c in 1) cloudkey-led off ;; 2) cloudkey-led on 20 ;; 3) cloudkey-led on 128 ;; 4) cloudkey-led on 255 ;; esac
+	msg "$(cloudkey-led)"
+}
 hardware_menu() {
 	local c
-	while c=$(ask --cancel-button Back --menu "Kernel $(uname -r)" 18 72 6 \
+	while c=$(ask --cancel-button Back --menu "Kernel $(uname -r)" 18 72 7 \
 		1 "WiFi" 2 "Bluetooth" 3 "Check for a new kernel" 4 "Install the new kernel" 5 "Back to the previous kernel" \
-		6 "Backup battery: $(battery)") ; do
+		6 "Backup battery: $(battery)" 7 "Front $(cloudkey-led)") ; do
 		case $c in
 			1) cloudkey-wifi ;;
 			2) cloudkey-blue ;;
@@ -223,6 +230,7 @@ hardware_menu() {
 				else
 					yes "Use the backup battery again?\n\nThe kernel of the latest release is downloaded for it." && term cloudkey-update --battery
 				fi ;;
+			7) led_menu ;;
 		esac
 	done
 }

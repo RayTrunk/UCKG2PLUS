@@ -1,0 +1,13 @@
+[Unit]
+Description=Cloud Key front LEDs
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/usr/local/sbin/cloudkey-led run
+TimeoutStopSec=5
+
+[Install]
+WantedBy=sysinit.target
