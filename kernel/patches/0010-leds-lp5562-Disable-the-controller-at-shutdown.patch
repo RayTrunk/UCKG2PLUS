@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Girard <16260833+davidgirard@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:21:48 +0100
+Subject: [PATCH] leds: lp5562: Disable the controller at shutdown
+
+Otherwise the autonomous controller keeps the LEDs on after power off.
+
+From DebKey.
+---
+ drivers/leds/leds-lp5562.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/leds/leds-lp5562.c b/drivers/leds/leds-lp5562.c
+index 9e6056821eb5..1c422fabcdb2 100644
+--- a/drivers/leds/leds-lp5562.c
++++ b/drivers/leds/leds-lp5562.c
+@@ -407,6 +407,28 @@ static const struct of_device_id of_lp5562_leds_match[] = {
+ 
+ MODULE_DEVICE_TABLE(of, of_lp5562_leds_match);
+ 
++/*
++ * Disable the autonomous LED controller during system shutdown.
++ * Matches the original UCKP downstream driver's behavior.
++ */
++static void lp5562_shutdown(struct i2c_client *client)
++{
++	int ret;
++
++	ret = i2c_smbus_write_byte_data(client,
++				       LP5562_REG_ENABLE, 0);
++	if (ret < 0) {
++		dev_err(&client->dev,
++			"Failed to disable LP5562: %d\n", ret);
++		return;
++	}
++
++	lp5562_wait_enable_done();
++
++	dev_info(&client->dev,
++		 "LP5562 disabled for shutdown\n");
++}
++
+ static struct i2c_driver lp5562_driver = {
+ 	.driver = {
+ 		.name	= "lp5562",
+@@ -414,6 +436,7 @@ static struct i2c_driver lp5562_driver = {
+ 	},
+ 	.probe		= lp55xx_probe,
+ 	.remove		= lp55xx_remove,
++	.shutdown	= lp5562_shutdown,
+ 	.id_table	= lp5562_id,
+ };
+ 
+-- 
+2.47.3
+

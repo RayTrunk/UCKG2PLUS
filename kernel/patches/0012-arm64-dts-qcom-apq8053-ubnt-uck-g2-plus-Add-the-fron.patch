@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Girard <16260833+davidgirard@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:21:49 +0100
+Subject: [PATCH] arm64: dts: qcom: apq8053-ubnt-uck-g2-plus: Add the front
+ LEDs
+
+I2C5 of the LEDs needs GPIO 18 and 19, the stock kernel uses them as well.
+
+From DebKey, the GPIO ranges were adapted.
+---
+ .../dts/qcom/apq8053-ubnt-uck-g2-plus.dts     | 35 +++++++++++++++++--
+ 1 file changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+index 6798d8b703d9..78ee5eb9e14d 100644
+--- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -7,13 +7,14 @@
+  * RAM:   3 GB, eMMC: 32 GB
+  *
+  * Ethernet (AX88179) and SATA (ASM1153) sit behind an internal TI USB3 hub.
+- * Display (sp8110 SPI), LEDs (lp5562) and rack controller are not modelled yet.
++ * Display (sp8110 SPI) and rack controller are not modelled yet.
+  */
+ /dts-v1/;
+ 
+ #include <dt-bindings/arm/qcom,ids.h>
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/input.h>
++#include <dt-bindings/leds/common.h>
+ #include "msm8953.dtsi"
+ #include "pm8953.dtsi"
+ #include "pmi8950.dtsi"
+@@ -356,9 +357,39 @@ &wcnss_iris {
+ 	vdddig-supply = <&pm8953_l5>;
+ };
+ 
++/* Front LEDs */
++&i2c_5 {
++	clock-frequency = <400000>;
++	status = "okay";
++
++	led-controller@30 {
++		compatible = "ti,lp5562";
++		reg = <0x30>;
++		clock-mode = /bits/ 8 <2>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		led@2 {
++			reg = <2>;
++			color = <LED_COLOR_ID_BLUE>;
++			chan-name = "blue";
++			led-cur = /bits/ 8 <0x10>;
++			max-cur = /bits/ 8 <0x60>;
++		};
++
++		led@3 {
++			reg = <3>;
++			color = <LED_COLOR_ID_WHITE>;
++			chan-name = "white";
++			led-cur = /bits/ 8 <0x10>;
++			max-cur = /bits/ 8 <0x60>;
++		};
++	};
++};
++
+ &tlmm {
+ 	/* Locked by TrustZone; even the stock kernel crashes when reading GPIO 0 */
+-	gpio-reserved-ranges = <0 4>, <16 4>, <96 4>, <111 1>, <126 1>, <135 4>;
++	gpio-reserved-ranges = <0 4>, <16 2>, <96 4>, <111 1>, <126 1>, <135 4>;
+ 
+ 	/* Fixed levels as in the stock DTB "CloudKey Plus" */
+ 	/* SS mux (stock: qpnp-typec ssmux-gpio) */
+-- 
+2.47.3
+
