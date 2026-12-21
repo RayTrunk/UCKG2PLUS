@@ -21,13 +21,16 @@ usage() {
 	  --rollback  go back to the previous kernel
 	  --battery | --no-battery
 	              use or disconnect the backup battery (default: as now)
+	  --default-root
+	              start from the eMMC (or the drive of cloudkey-ssd) again instead of
+	              keeping the root= argument of a self-made installation
 	  --force     write the image even if it is already installed
 	  -y, --yes   do not ask
 	END
 }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-MODE=update FILE="" YES="" FORCE="" IMG=boot.img
+MODE=update FILE="" YES="" FORCE="" ROOT=keep IMG=boot.img
 grep -qw 'ck_gpio_battery.disconnect=1' "$R/proc/cmdline" && IMG=boot-nobatt.img
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -36,6 +39,7 @@ while [ $# -gt 0 ]; do
 		--file) FILE="${2:-}"; [ -f "$FILE" ] || die "File not found: '$FILE'"; shift ;;
 		--battery) IMG=boot.img ;;
 		--no-battery) IMG=boot-nobatt.img ;;
+		--default-root) ROOT=default ;;
 		--force) FORCE=1 ;;
 		-y|--yes) YES=1 ;;
 		-h|--help) usage; exit 0 ;;
@@ -72,6 +76,23 @@ write() {	# write a Linux image behind lk2nd and read it back
 	dd if="$1" of="$BOOT" bs=512k seek=1 conv=notrunc,fsync status=none || return 1
 	[ -n "$R" ] || echo 3 > /proc/sys/vm/drop_caches
 	current "$1"
+}
+keep_root() {	# start from the same partition as now if it is not the standard one
+	local std=root=PARTLABEL=appdata root="" cmd a
+	cmd=" $(dd if="$1" bs=1 skip=64 count=512 status=none | tr -d '\0') "	# in the Android header
+	[[ "$cmd" = *" $std "* ]] || return 0	# image with a root= of its own
+	for a in $(tr '"*?[' '!!!!' < "$R/proc/cmdline"); do	# no quotes or wildcards; the last one counts
+		case "$a" in root=*) root=$a ;; esac
+	done
+	[ "$root" != "$std" ] || return 0
+	cmd="${cmd/ $std / $root }"; cmd="${cmd# }"; cmd="${cmd% }"
+	if ! [[ "$root" =~ ^root=[A-Za-z0-9/][A-Za-z0-9/=:._-]*$ ]] || [ ${#cmd} -gt 511 ]; then
+		echo "WARNING: cannot keep '${root:-root=}' of the running system, the new kernel uses $std" >&2
+		return 0
+	fi
+	echo "Keeping $root"
+	{ printf '%s' "$cmd"; head -c $((512 - ${#cmd})) /dev/zero; } |
+		dd of="$1" bs=512 seek=64 oflag=seek_bytes iflag=fullblock conv=notrunc status=none
 }
 install_modules() {	# unpack $TAR to $MODS/$VER
 	rm -rf "$MODS/.new"
@@ -121,6 +142,7 @@ else
 fi
 magic "$NEW" 0 || die "Not a Linux boot image"
 complete "$NEW" || die "The image is incomplete"
+[ $MODE = rollback ] || [ $ROOT = default ] || keep_root "$NEW"
 VER=$(version "$NEW")
 [ -n "$VER" ] || die "The image does not contain a readable kernel"
 if [ -n "$TAR" ]; then

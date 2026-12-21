@@ -113,6 +113,9 @@ sudo cloudkey-update --rollback   # back to the previous kernel
 The download is checked, the old kernel is saved and only the Linux image in the boot partition and
 its modules in `/usr/lib/modules` are replaced. Data, settings and lk2nd are kept. `cloudkey-update --help` shows more options.
 
+If you moved Debian to a partition of your own with a changed `root=` in the boot image, updates keep this
+argument. `--default-root` returns to the standard. Systems moved with `cloudkey-ssd` do not need this.
+
 The command of v0.2.0 does not install modules yet and v0.1.0 does not have it at all. On these
 systems run this once before updating:
 
