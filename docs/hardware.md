@@ -29,7 +29,7 @@ A TUSB8044 hub is attached to the SoC, with an AX88179 (Ethernet, port 1) and an
 ## WiFi and Bluetooth
 
 The WCNSS core of the SoC works with `qcom_wcnss_pil`, `wcnss_ctrl` and `btqcomsmd` (patch 8). The radio chip
-is assumed to be a WCN3660B, this is not verified. The firmware (`wcnss.*`,
+is probably a WCN3660B, which fits the stock register and the firmware banner. The firmware (`wcnss.*`,
 `WCNSS_qcom_wlan_nv.bin`) is in the stock `rootfs` partition and is copied from there by `cloudkey-bluetooth`.
 Bluetooth: scanning and pairing were tested.
 
@@ -37,7 +37,12 @@ WiFi uses `wcn36xx` (patch 9) and the same firmware. Measured on 2.4 GHz, 40 MHz
 WPA2: 15-18 Mbit/s download, 9-15 Mbit/s upload. With power saving the response time to the router was
 65 ms instead of 1.2 ms (median), therefore it is off by default (`CONFIG_CFG80211_DEFAULT_PS`). Turning
 Bluetooth off makes no difference. Single connections still take up to a second. The driver does not
-support WPA3 (no management frame protection). 5 GHz and the access point mode are untested.
+support WPA3 (no management frame protection). The access point mode is untested.
+
+5 GHz was tested by [Craig O'Toole](https://github.com/RayTrunk/UCKG2PLUS/issues/2) on a second device: WPA2 on
+channels 36 and 44, reconnecting after a reboot. Speed and range were not measured, and it is unknown whether
+the antenna is made for 5 GHz. About five seconds after the start of the firmware the kernel reports
+`expected cold boot completion`. This was seen on both devices, WiFi and Bluetooth work anyway.
 
 ## GPIOs
 

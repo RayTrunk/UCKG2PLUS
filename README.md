@@ -15,7 +15,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | eMMC, CPU frequency scaling, real-time clock, serial console | works |
 | Debian on the SATA drive, emergency system on the eMMC | works |
 | External USB-C port | works, USB 2.0 only |
-| WiFi | works after [setup](#wifi-and-bluetooth), 2.4 GHz, about 15-20 Mbit/s; 5 GHz untested |
+| WiFi | works after [setup](#wifi-and-bluetooth), about 15-20 Mbit/s on 2.4 GHz; 5 GHz [reported working](docs/hardware.md#wifi-and-bluetooth) |
 | Bluetooth | works after [setup](#wifi-and-bluetooth) |
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
