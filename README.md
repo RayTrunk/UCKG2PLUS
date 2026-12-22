@@ -22,7 +22,8 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
 | Front LEDs | work, show the [state of the system](#front-leds) |
 | Reset button | works as an input device, no function assigned |
-| Front display, TRIM | not supported |
+| Front display | driver included, shows a picture on another device; untested here, the display of the test device stays dark |
+| TRIM | not supported |
 | Installer | tested on one device |
 
 ## Installation
