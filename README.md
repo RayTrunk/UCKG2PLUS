@@ -183,6 +183,10 @@ WiFi and Bluetooth adapters mostly need firmware that is not part of the image:
 sudo apt install firmware-realtek   # or firmware-mediatek, firmware-atheros
 ```
 
+## Case with fan
+
+[case/](case/) contains a 3D-printable case with a 120 mm fan. It is provided without any warranty.
+
 ## Building
 
 Requires Debian 13 (WSL works) with arm64 and arm-none-eabi compilers, `mmdebstrap` and `qemu-user`.
@@ -206,7 +210,7 @@ Hardware details: [docs/hardware.md](docs/hardware.md)
 
 Built on [msm8953-mainline/linux](https://github.com/msm8953-mainline/linux),
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) and [Debian](https://www.debian.org).
-The scripts and documentation in this repository are under the [MIT license](LICENSE). This does not
-cover `kernel/` (GPL-2.0, individual files as marked) and `lk2nd/` (license of lk2nd). The kernel,
+The scripts, the documentation and the 3D-printable case in this repository are under the
+[MIT license](LICENSE). This does not cover `kernel/` (GPL-2.0, individual files as marked) and `lk2nd/` (license of lk2nd). The kernel,
 lk2nd and the Debian packages in the released images keep their own licenses. The sources for the
 released images are the upstream commits named above plus the patches in this repository.
