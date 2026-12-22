@@ -17,6 +17,9 @@ The design also uses:
 - 4 M3 x 12 screws to join the two parts
 - 4 rubber feet, 10 mm
 
+The Cloud Key goes into the case **without its metal lid**. The lid is part of the original cooling, so
+keep the fan running whenever the device is on.
+
 **No warranty.** The files are provided as they are. Fit and cooling effect have not been verified, and
 you use them at your own risk. Use a filament that withstands heat: at full load the processor
 gets hotter than 90 °C.
