@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 11:17:32 +0100
+Subject: [PATCH] power: supply: ck-gpio-battery: Disconnect only after device
+ shutdown
+
+The reboot notifier runs before device_shutdown(). If the battery was the
+only supply, the board could lose power before the drives were stopped.
+Disconnect it in the power off prepare step instead, which runs afterwards.
+On halt it stays connected unless there is another supply.
+
+Reported-by: Craig O'Toole <77255802+co2au@users.noreply.github.com>
+---
+ drivers/power/supply/ck-gpio-battery.c | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/power/supply/ck-gpio-battery.c b/drivers/power/supply/ck-gpio-battery.c
+index 4929ee791835..7ab0235f2378 100755
+--- a/drivers/power/supply/ck-gpio-battery.c
++++ b/drivers/power/supply/ck-gpio-battery.c
+@@ -4,7 +4,8 @@
+  *
+  * The battery is connected through an enable GPIO. While no external supply
+  * is online, a booster has to be switched on to run the board from it. The
+- * battery is disconnected again on halt and power off.
++ * battery is disconnected again on power off, but only after all devices have
++ * been shut down: it can be the only supply at that time.
+  */
+ 
+ #include <linux/gpio/consumer.h>
+@@ -69,12 +70,26 @@ static const struct power_supply_desc ck_battery_desc = {
+ 	.external_power_changed = ck_battery_external_power_changed,
+ };
+ 
++/* Runs after device_shutdown(), so the drives are already stopped. */
++static int ck_battery_power_off(struct sys_off_data *data)
++{
++	struct ck_battery *bat = data->cb_data;
++
++	gpiod_set_value_cansleep(bat->enable, 0);
++
++	return NOTIFY_DONE;
++}
++
++/*
++ * There is no such late step for halt. Only disconnect the battery if the
++ * board has another supply, otherwise it would lose power too early.
++ */
+ static int ck_battery_reboot(struct notifier_block *nb, unsigned long action,
+ 			     void *data)
+ {
+ 	struct ck_battery *bat = container_of(nb, struct ck_battery, reboot_nb);
+ 
+-	if (action == SYS_HALT || action == SYS_POWER_OFF)
++	if (action == SYS_HALT && power_supply_am_i_supplied(bat->psy) > 0)
+ 		gpiod_set_value_cansleep(bat->enable, 0);
+ 
+ 	return NOTIFY_DONE;
+@@ -85,6 +100,7 @@ static int ck_battery_probe(struct platform_device *pdev)
+ 	struct device *dev = &pdev->dev;
+ 	struct power_supply_config cfg = {};
+ 	struct ck_battery *bat;
++	int ret;
+ 
+ 	bat = devm_kzalloc(dev, sizeof(*bat), GFP_KERNEL);
+ 	if (!bat)
+@@ -113,6 +129,12 @@ static int ck_battery_probe(struct platform_device *pdev)
+ 	if (disconnect)
+ 		dev_info(dev, "battery kept disconnected\n");
+ 
++	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF_PREPARE,
++					    SYS_OFF_PRIO_DEFAULT,
++					    ck_battery_power_off, bat);
++	if (ret)
++		return dev_err_probe(dev, ret, "power off handler\n");
++
+ 	bat->reboot_nb.notifier_call = ck_battery_reboot;
+ 	return devm_register_reboot_notifier(dev, &bat->reboot_nb);
+ }
+-- 
+2.47.3
+
