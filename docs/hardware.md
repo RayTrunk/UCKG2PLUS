@@ -70,12 +70,17 @@ Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the 
 | Reset (recessed, next to it) | GPIO 93 (`gpio-keys`) | `BTN_0`, no function assigned |
 
 Up to v0.3.0 the power button was disabled by mistake. With the key enabled a short press shuts
-the system down cleanly (tested on two devices). What happens next differs: one device, powered
-by PoE and with the battery disconnected, started again right away. There the main PMIC (PM8953) had shut down, but the second one
-(PMI8950) had only done a warm reset and switched it on again. The kernel now sets both to
-shutdown (patches 0018 to 0020), not tested on hardware yet.
-Craig O'Toole's device stayed off, but the button did not switch it on again, the power supply
-had to be disconnected.
+the system down cleanly (tested on two devices).
+
+**The device does not stay off while PoE is connected** (tested on one device, battery
+disconnected): it starts again after about 5 seconds. Both PMICs shut down (`POFF_REASON1` =
+PS_HOLD), and both are switched on again by their `PON1` input (`PON_REASON1` = `0x20`). The
+signal on `PON1` probably follows the external supply, this was not measured. Don't disable this
+trigger: the device might not start after a power failure any more. Before patches 0018 to 0020
+the second PMIC (PMI8950) only did a warm reset instead of a shutdown.
+
+On Craig O'Toole's device the system stayed down after the shutdown, but the button did not start
+it again, the power supply had to be disconnected.
 
 To ignore the power button, create `/etc/systemd/logind.conf.d/power.conf` and reboot:
 
