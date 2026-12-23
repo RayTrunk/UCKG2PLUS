@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 17:29:34 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8953: Throttle the CPUs from all CPU
+ thermal zones
+
+All CPUs are in one cpufreq policy. Its cooling device is registered with
+the node of cpu0, so the cooling maps for cpu1 to cpu7 never match and only
+the sensor of cpu0 can reduce the frequency. Use cpu0 in all of them.
+---
+ arch/arm64/boot/dts/qcom/msm8953.dtsi | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8953.dtsi b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+index e6b0fb3a4788..101b827c8d04 100644
+--- a/arch/arm64/boot/dts/qcom/msm8953.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8953.dtsi
+@@ -3249,6 +3249,7 @@ q6cvp: service@b {
+ 		};
+ 	};
+ 
++	/* All CPUs share one frequency, its cooling device belongs to cpu0 */
+ 	thermal-zones {
+ 		cpu0-thermal {
+ 			polling-delay-passive = <250>;
+@@ -3294,7 +3295,7 @@ cpu1_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu1_alert>;
+-					cooling-device = <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3318,7 +3319,7 @@ cpu2_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu2_alert>;
+-					cooling-device = <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3342,7 +3343,7 @@ cpu3_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu3_alert>;
+-					cooling-device = <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3364,7 +3365,7 @@ cpu4_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu4_alert>;
+-					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3386,7 +3387,7 @@ cpu5_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu5_alert>;
+-					cooling-device = <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3408,7 +3409,7 @@ cpu6_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu6_alert>;
+-					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -3430,7 +3431,7 @@ cpu7_crit: crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&cpu7_alert>;
+-					cooling-device = <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+-- 
+2.47.3
+

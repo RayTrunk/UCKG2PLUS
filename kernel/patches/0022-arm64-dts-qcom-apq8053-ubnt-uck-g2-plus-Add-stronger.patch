@@ -1,0 +1,348 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 17:29:34 +0100
+Subject: [PATCH] arm64: dts: qcom: apq8053-ubnt-uck-g2-plus: Add stronger
+ thermal limits
+
+With all cores busy the CPUs reach more than 90 degrees within seconds, and
+the critical temperature of the GPU zone is 90 degrees. Limit the frequency
+to 844.8 MHz at 85 degrees and inject idle time from 88 degrees.
+---
+ .../dts/qcom/apq8053-ubnt-uck-g2-plus.dts     | 317 ++++++++++++++++++
+ 1 file changed, 317 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+index 5e19fddb3a28..0f087dc130c8 100644
+--- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -15,6 +15,7 @@
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/leds/common.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include "msm8953.dtsi"
+ #include "pm8953.dtsi"
+ #include "pmi8950.dtsi"
+@@ -453,3 +454,319 @@ uckp_reset_pins: uckp-reset-state {
+ 		input-enable;
+ 	};
+ };
++
++/*
++ * The passive case can't dissipate the heat of eight busy cores. The passive
++ * trip of the SoC lowers the frequency step by step, which is too slow for a
++ * sudden load. The stock firmware also takes cores offline at 85 degrees.
++ * Reduce the frequency at once there, and force idle time above that.
++ */
++&cpu0 {
++	cpu0_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu1 {
++	cpu1_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu2 {
++	cpu2_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu3 {
++	cpu3_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu4 {
++	cpu4_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu5 {
++	cpu5_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu6 {
++	cpu6_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++&cpu7 {
++	cpu7_idle: thermal-idle {
++		#cooling-cells = <2>;
++		duration-us = <10000>;
++		exit-latency-us = <500>;
++	};
++};
++
++/ {
++	thermal-zones {
++		cpu0-thermal {
++			trips {
++				cpu0_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu0_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu0_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu0_very_hot>;
++					cooling-device = <&cpu0_idle 10 60>;
++				};
++			};
++		};
++
++		cpu1-thermal {
++			trips {
++				cpu1_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu1_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu1_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu1_very_hot>;
++					cooling-device = <&cpu1_idle 10 60>;
++				};
++			};
++		};
++
++		cpu2-thermal {
++			trips {
++				cpu2_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu2_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu2_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu2_very_hot>;
++					cooling-device = <&cpu2_idle 10 60>;
++				};
++			};
++		};
++
++		cpu3-thermal {
++			trips {
++				cpu3_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu3_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu3_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu3_very_hot>;
++					cooling-device = <&cpu3_idle 10 60>;
++				};
++			};
++		};
++
++		cpu4-thermal {
++			trips {
++				cpu4_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu4_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu4_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu4_very_hot>;
++					cooling-device = <&cpu4_idle 10 60>;
++				};
++			};
++		};
++
++		cpu5-thermal {
++			trips {
++				cpu5_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu5_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu5_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu5_very_hot>;
++					cooling-device = <&cpu5_idle 10 60>;
++				};
++			};
++		};
++
++		cpu6-thermal {
++			trips {
++				cpu6_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu6_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu6_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu6_very_hot>;
++					cooling-device = <&cpu6_idle 10 60>;
++				};
++			};
++		};
++
++		cpu7-thermal {
++			trips {
++				cpu7_hot: trip-point1 {
++					temperature = <85000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++
++				cpu7_very_hot: trip-point2 {
++					temperature = <88000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&cpu7_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++
++				map2 {
++					trip = <&cpu7_very_hot>;
++					cooling-device = <&cpu7_idle 10 60>;
++				};
++			};
++		};
++
++		/* The GPU is not used, but it is heated by the CPUs */
++		gpu-thermal {
++			trips {
++				gpu_hot: trip-point1 {
++					temperature = <83000>;
++					hysteresis = <3000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map1 {
++					trip = <&gpu_hot>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++	};
++};
+-- 
+2.47.3
+
