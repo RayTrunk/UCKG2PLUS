@@ -69,9 +69,11 @@ Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the 
 | Power | Power key input of the PMIC (`pm8941-pwrkey`) | `KEY_POWER`; `systemd-logind` powers off after a short press |
 | Reset (recessed, next to it) | GPIO 93 (`gpio-keys`) | `BTN_0`, no function assigned |
 
-Up to v0.3.0 the power button was disabled by mistake. Craig O'Toole reported that it works on
-his device with the key enabled. After the shutdown it did not switch the device on again there,
-the power supply had to be disconnected.
+Up to v0.3.0 the power button was disabled by mistake. With the key enabled a short press shuts
+the system down cleanly (tested on two devices). What happens next differs: one device, powered
+by PoE and with the battery disconnected, started again right away. The cause is not known yet.
+Craig O'Toole's device stayed off, but the button did not switch it on again, the power supply
+had to be disconnected.
 
 To ignore the power button, create `/etc/systemd/logind.conf.d/power.conf` and reboot:
 
