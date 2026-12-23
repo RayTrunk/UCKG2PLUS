@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 14:59:47 +0100
+Subject: [PATCH] dt-bindings: power: reset: qcom,pon: Add PMI8950
+
+PMI8950 is used as secondary PMIC next to PM8953. Its PON block has no power
+key on this kind of boards, but it needs its own power off configuration.
+---
+ .../devicetree/bindings/power/reset/qcom,pon.yaml          | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/power/reset/qcom,pon.yaml b/Documentation/devicetree/bindings/power/reset/qcom,pon.yaml
+index 3d07aa004eb6..caa6cc543437 100644
+--- a/Documentation/devicetree/bindings/power/reset/qcom,pon.yaml
++++ b/Documentation/devicetree/bindings/power/reset/qcom,pon.yaml
+@@ -21,6 +21,7 @@ properties:
+       - enum:
+           - qcom,pm8916-pon
+           - qcom,pm8941-pon
++          - qcom,pmi8950-pon
+           - qcom,pms405-pon
+           - qcom,pm8998-pon
+           - qcom,pmk8350-pon
+@@ -91,12 +92,14 @@ allOf:
+       patternProperties:
+         "^mode-.*$": false
+ 
+-    # Special case for pm8941, which doesn't store reset mode
++    # Special case for PMICs which don't store the reset mode
+   - if:
+       properties:
+         compatible:
+           contains:
+-            const: qcom,pm8941-pon
++            enum:
++              - qcom,pm8941-pon
++              - qcom,pmi8950-pon
+     then:
+       properties:
+         reg:
+-- 
+2.47.3
+

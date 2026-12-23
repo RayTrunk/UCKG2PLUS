@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 14:59:47 +0100
+Subject: [PATCH] power: reset: qcom-pon: Switch off PMI8950 on power off
+
+PMI8950 reacts to PS_HOLD as well. The boot loader configures a warm reset
+for it. On power off PM8953 shuts down, but PMI8950 only resets and switches
+PM8953 on again, so the board restarts instead of staying off. Set the
+shutdown type for PMI8950 too, as the vendor kernel does.
+---
+ drivers/power/reset/qcom-pon.c | 53 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 53 insertions(+)
+
+diff --git a/drivers/power/reset/qcom-pon.c b/drivers/power/reset/qcom-pon.c
+index 7e108982a582..f21cfbe4bcb6 100644
+--- a/drivers/power/reset/qcom-pon.c
++++ b/drivers/power/reset/qcom-pon.c
+@@ -12,6 +12,11 @@
+ #include <linux/reboot-mode.h>
+ #include <linux/regmap.h>
+ 
++#define PON_PS_HOLD_RST_CTL		0x5a
++#define  PON_PS_HOLD_TYPE_MASK		GENMASK(3, 0)
++#define  PON_PS_HOLD_TYPE_SHUTDOWN	4
++#define PON_PS_HOLD_RST_CTL2		0x5b
++#define  PON_PS_HOLD_ENABLE		BIT(7)
+ #define PON_SOFT_RB_SPARE		0x8f
+ 
+ #define GEN1_REASON_SHIFT		2
+@@ -44,6 +49,42 @@ static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
+ 	return ret;
+ }
+ 
++/*
++ * A secondary PMIC has no power key node which sets the reset type. With the
++ * type of the boot loader it can do a warm reset when PS_HOLD is dropped, and
++ * switch the primary PMIC on again.
++ */
++static int qcom_pon_secondary_power_off(struct sys_off_data *data)
++{
++	struct qcom_pon *pon = data->cb_data;
++	int ret;
++
++	ret = regmap_clear_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL2,
++				PON_PS_HOLD_ENABLE);
++	if (ret)
++		goto err;
++
++	/* The disable needs up to 10 sleep clock cycles to take effect */
++	usleep_range(500, 1000);
++
++	ret = regmap_update_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL,
++				 PON_PS_HOLD_TYPE_MASK, PON_PS_HOLD_TYPE_SHUTDOWN);
++	if (ret)
++		goto err;
++
++	ret = regmap_set_bits(pon->regmap, pon->baseaddr + PON_PS_HOLD_RST_CTL2,
++			      PON_PS_HOLD_ENABLE);
++	if (ret)
++		goto err;
++
++	return NOTIFY_DONE;
++
++err:
++	dev_err(pon->dev, "failed to configure power off: %d\n", ret);
++
++	return NOTIFY_DONE;
++}
++
+ static int qcom_pon_probe(struct platform_device *pdev)
+ {
+ 	struct qcom_pon *pon;
+@@ -80,6 +121,17 @@ static int qcom_pon_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
++	if (of_device_is_compatible(pdev->dev.of_node, "qcom,pmi8950-pon")) {
++		error = devm_register_sys_off_handler(&pdev->dev,
++						      SYS_OFF_MODE_POWER_OFF_PREPARE,
++						      SYS_OFF_PRIO_DEFAULT,
++						      qcom_pon_secondary_power_off,
++						      pon);
++		if (error)
++			return dev_err_probe(&pdev->dev, error,
++					     "can't register power off handler\n");
++	}
++
+ 	platform_set_drvdata(pdev, pon);
+ 
+ 	return devm_of_platform_populate(&pdev->dev);
+@@ -88,6 +140,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
+ static const struct of_device_id qcom_pon_id_table[] = {
+ 	{ .compatible = "qcom,pm8916-pon", .data = (void *)GEN1_REASON_SHIFT },
+ 	{ .compatible = "qcom,pm8941-pon", .data = (void *)NO_REASON_SHIFT },
++	{ .compatible = "qcom,pmi8950-pon", .data = (void *)NO_REASON_SHIFT },
+ 	{ .compatible = "qcom,pms405-pon", .data = (void *)GEN1_REASON_SHIFT },
+ 	{ .compatible = "qcom,pm8998-pon", .data = (void *)GEN2_REASON_SHIFT },
+ 	{ .compatible = "qcom,pmk8350-pon", .data = (void *)GEN2_REASON_SHIFT },
+-- 
+2.47.3
+

@@ -71,7 +71,9 @@ Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the 
 
 Up to v0.3.0 the power button was disabled by mistake. With the key enabled a short press shuts
 the system down cleanly (tested on two devices). What happens next differs: one device, powered
-by PoE and with the battery disconnected, started again right away. The cause is not known yet.
+by PoE and with the battery disconnected, started again right away. There the main PMIC (PM8953) had shut down, but the second one
+(PMI8950) had only done a warm reset and switched it on again. The kernel now sets both to
+shutdown (patches 0018 to 0020), not tested on hardware yet.
 Craig O'Toole's device stayed off, but the button did not switch it on again, the power supply
 had to be disconnected.
 
