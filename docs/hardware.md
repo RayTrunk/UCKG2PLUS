@@ -93,6 +93,33 @@ To ignore the power button, create `/etc/systemd/logind.conf.d/20-power-button.c
 HandlePowerKey=ignore
 ```
 
+## Temperature limits
+
+| Temperature | Effect |
+|---|---|
+| CPU 80 °C | the CPU frequency goes down step by step |
+| CPU 85 °C or GPU 83 °C | the CPU frequency drops to 845 MHz or less at once |
+| CPU 88 °C | idle time is injected in addition (10 to 60 %) |
+| GPU 90 °C or CPU 100 °C | emergency shutdown |
+
+Every core has its own sensor, but all eight share one frequency. Up to v0.3.0 only the sensor of
+core 0 could reduce it, and there were no limits between 80 °C and the emergency shutdown. Patches
+0021 and 0022 change this.
+
+Full load on all eight cores (ChaCha20) in the original case with passive cooling, one device:
+
+| | Fixed at 1.0 GHz, before | With patches 0021 and 0022 |
+|---|---|---|
+| Result | stopped by the test at 92 °C after 584 s | completed 600 s |
+| Highest CPU temperature | 92.2 °C | 89.3 °C, in the first 23 s |
+| CPU temperature at the end | 92.2 °C | 83.1 °C |
+
+- **Sustained full load is slow:** after about 5 minutes the CPU ran at 653 MHz, the lowest
+  frequency. After the load the full 2.0 GHz were available again.
+- **Longer load is untested:** at the end the temperature still rose by about 0.4 °C per minute.
+  The injected idle time was only active for moments, not under sustained load.
+- The idle temperature in the original case is about 66 to 68 °C.
+
 ## Display connector
 
 The display cable belongs into J21, at the front edge of the board next to the white LED frame. Pin 1 is

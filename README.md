@@ -18,6 +18,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | WiFi | works after [setup](#wifi-and-bluetooth), about 15-20 Mbit/s on 2.4 GHz; 5 GHz [reported working](docs/hardware.md#wifi-and-bluetooth) |
 | Bluetooth | works after [setup](#wifi-and-bluetooth) |
 | Hardware watchdog | works, see [limitation](docs/hardware.md#watchdog) |
+| Thermal throttling | works, [slow under sustained full load](docs/hardware.md#temperature-limits) with passive cooling |
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
 | Front LEDs | work, show the [state of the system](#front-leds) |

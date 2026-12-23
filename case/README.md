@@ -22,6 +22,6 @@ keep the fan running whenever the device is on.
 
 **No warranty.** The files are provided as they are. Fit and cooling effect have not been verified, and
 you use them at your own risk. Use a filament that withstands heat: at full load the processor
-gets hotter than 90 °C.
+can reach about 90 °C.
 
 Designed by RayTrunk, [MIT license](../LICENSE).
