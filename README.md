@@ -21,6 +21,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | PoE and USB-C power detection | PoE tested, USB-C untested |
 | Backup battery, clean shutdown on power loss | implemented, untested with a good battery |
 | Front LEDs | work, show the [state of the system](#front-leds) |
+| Power button | a short press shuts the system down ([test pending](docs/hardware.md#buttons)) |
 | Reset button | works as an input device, no function assigned |
 | Front display, TRIM | not supported |
 | Installer | tested on one device |

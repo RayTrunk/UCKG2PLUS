@@ -62,6 +62,24 @@ the antenna is made for 5 GHz. About five seconds after the start of the firmwar
 Some GPIOs are locked by TrustZone (`gpio-reserved-ranges`). **Never access the TLMM
 (`0x1000000`) with `devmem`**, even a read can reset the device.
 
+## Buttons
+
+| Button | Connected to | Function |
+|---|---|---|
+| Power | Power key input of the PMIC (`pm8941-pwrkey`) | `KEY_POWER`; `systemd-logind` powers off after a short press |
+| Reset (recessed, next to it) | GPIO 93 (`gpio-keys`) | `BTN_0`, no function assigned |
+
+Up to v0.3.0 the power button was disabled by mistake. Craig O'Toole reported that it works on
+his device with the key enabled. After the shutdown it did not switch the device on again there,
+the power supply had to be disconnected.
+
+To ignore the power button, create `/etc/systemd/logind.conf.d/power.conf` and reboot:
+
+```
+[Login]
+HandlePowerKey=ignore
+```
+
 ## Display connector
 
 The display cable belongs into J21, at the front edge of the board next to the white LED frame. Pin 1 is

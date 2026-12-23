@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Wed, 23 Dec 2026 13:42:31 +0100
+Subject: [PATCH] arm64: dts: qcom: apq8053-ubnt-uck-g2-plus: Enable the power
+ button
+
+The device has a power button next to the reset button. It is connected to
+the power key input of the PMIC, which was disabled by mistake. The stock
+device tree uses it as KEY_POWER as well.
+
+Reported-by: Craig O'Toole <77255802+co2au@users.noreply.github.com>
+---
+ arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts | 7 -------
+ 1 file changed, 7 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+index 78ee5eb9e14d..5e19fddb3a28 100644
+--- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -133,13 +133,6 @@ usbc_power: charger-usbc {
+ 	};
+ };
+ 
+-/* There is no power button; a floating input must not shut the device down */
+-&pm8953_pon {
+-	pwrkey {
+-		status = "disabled";
+-	};
+-};
+-
+ &pm8953_rtc {
+ 	allow-set-time;	/* stock: qcom,qpnp-rtc-write */
+ };
+-- 
+2.47.3
+
