@@ -1,0 +1,101 @@
+#!/bin/bash
+# Turns on the video decoder and encoder (Venus) of the UniFi Cloud Key Gen2 Plus. The firmware belongs
+# to Qualcomm and is not part of this project. It is downloaded from Ubiquiti: only the two parts of the
+# firmware package of the Cloud Key Gen2 that contain it (0.6 MB of 780 MB), checked with SHA-256.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin
+R="${CK_TESTROOT:-}"	# tests only: replaces /
+DEST="$R/usr/lib/firmware/updates"
+DRV="$R/sys/bus/platform/drivers/qcom-venus"
+DEV=1d00000.venus
+URL=https://fw-download.ubnt.com/data/unifi-cloudkey/f4e6-UCKG2-4.4.3-0377c850-87d8-4b98-865f-4a8f7d3414ea.bin
+# Compressed blocks of the root file system in the package: offset and length
+PART1=(35148096 546713)	# venus.b02 in four blocks, then a block with b00 and b01
+PART2=(37612985 62729)	# a block with b03, b04 and mdt
+SUMS="e0c569aa1d4f340200f86a1e18de6294fbc4cfa781b4a203b16f2131fc7336f7  venus.b00
+3d6267327da7a36e12d5677cb851061fe3716d3b8e55f24b9e05d0d989e2d428  venus.b01
+352f6dccf147608c92c693d0a6121862c6b03a4b29e21e90b4ee7d8cecffaae5  venus.b02
+94214acdc31c94218d0cd590a68b117106d0342c0d017b24ff656a42fca9ce18  venus.b03
+43b09596e1496809aaa964b34c146580f0566c86bc9d7218a1288fd15fb93424  venus.b04
+5590949c460cc7c00ce3af6f83bc07ae70e144ddc1073fec525e5248acedf753  venus.mdt"
+
+usage() {
+	cat <<-END
+	Usage: cloudkey-video [option]
+	  (none)    download the firmware from Ubiquiti and start the video decoder and encoder
+	  --status  show if they are running
+	  --remove  remove the installed firmware
+	END
+}
+die() { echo "ERROR: $*" >&2; exit 1; }
+node() {	# decoder or encoder: its device
+	local d
+	for d in "$R"/sys/class/video4linux/video*; do
+		[ ! -e "$d/name" ] || [ "$(cat "$d/name")" != "qcom-venus-$1" ] || { echo "/dev/${d##*/}"; return; }
+	done
+}
+status() {
+	local d e
+	d=$(node decoder); e=$(node encoder)
+	if [ -n "$d" ] && [ -n "$e" ]; then echo "Video: on (decoder $d, encoder $e)"; else echo "Video: off"; return 1; fi
+}
+MODE=install
+case "${1:-}" in
+	"") ;;
+	--status) status; exit ;;
+	--remove) MODE=remove ;;
+	-h|--help) usage; exit 0 ;;
+	*) usage >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || die "Please run with sudo"
+
+if [ $MODE = remove ]; then
+	rm -f "$DEST"/venus.mdt "$DEST"/venus.b0[0-4]
+	rmdir "$DEST" 2>/dev/null || true
+	echo "The firmware was removed. The video decoder and encoder stay off after the next reboot."
+	exit 0
+fi
+
+modprobe -a venus-core venus-dec venus-enc 2>/dev/null || die "This kernel does not support the video decoder and encoder"
+
+# --- Firmware ---
+part() { curl -fL --retry 3 --proto '=https' -sS -r "$1-$(($1 + $2 - 1))" --max-filesize "$2" -o "$3" "$URL" &&
+	[ "$(stat -c %s "$3")" = "$2" ] || die "Download failed: $URL"; }
+block() {	# file, offset, length: unpack a zlib block; gzip misses its own checksum at the end, SHA-256 replaces it
+	{ printf '\x1f\x8b\x08\0\0\0\0\0\0\0'; tail -c +$(($2 + 3)) "$1" | head -c $(($3 - 2)); } | gzip -dc 2>/dev/null || true; }
+cut_out() { tail -c +$(($2 + 1)) "$1" | head -c "$3"; }	# file, offset, length
+if ! (cd "$DEST" 2>/dev/null && sha256sum --status -c <<< "$SUMS" 2>/dev/null); then
+	T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+	echo "Downloading the firmware from Ubiquiti (0.6 MB). It belongs to Qualcomm and has its own license."
+	part "${PART1[@]}" "$T/1"
+	part "${PART2[@]}" "$T/2"
+	set +o pipefail	# head closes the pipe early
+	{ block "$T/1" 0 133411; block "$T/1" 133411 145188; block "$T/1" 278599 139023; block "$T/1" 417622 53595; } > "$T/venus.b02"
+	block "$T/1" 471217 75496 > "$T/f1"
+	block "$T/2" 0 62729 > "$T/f2"
+	cut_out "$T/f1" 236632 212 > "$T/venus.b00"
+	cut_out "$T/f1" 236844 6600 > "$T/venus.b01"
+	cut_out "$T/f2" 0 29056 > "$T/venus.b03"
+	cut_out "$T/f2" 29056 32 > "$T/venus.b04"
+	cut_out "$T/f2" 29088 6812 > "$T/venus.mdt"
+	set -o pipefail
+	(cd "$T" && sha256sum --quiet -c <<< "$SUMS") || die "The firmware is damaged, nothing was installed"
+	mkdir -p "$DEST"
+	install -m 644 "$T"/venus.mdt "$T"/venus.b0[0-4] "$DEST/"
+	sync
+	echo "Firmware installed in $DEST"
+fi
+
+# --- Start it ---
+if ! status > /dev/null; then	# the driver gave up at boot because the firmware was missing
+	[ -e "$DRV/$DEV" ] || echo $DEV > "$DRV/bind" || die "The video core did not start, see: sudo dmesg | tail -30"
+fi
+for _ in $(seq 10); do
+	if status > /dev/null; then
+		status
+		echo "It starts automatically from now on. Users need the group video: sudo usermod -aG video USER"
+		exit 0
+	fi
+	sleep 1
+done
+die "The video core is running, but no video device appeared, see: sudo dmesg | tail -30"

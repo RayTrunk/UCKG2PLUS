@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Thu, 24 Dec 2026 01:02:48 +0100
+Subject: [PATCH] media: venus: Disable HEVC decoding on MSM8953
+
+With the firmware of UCKG2 v4.4.3 the decoder reports errors, loses frames
+and sometimes hangs. After that no other codec works until the next
+reboot. H.264 decoding and H.264 and HEVC encoding work.
+---
+ drivers/media/platform/qcom/venus/core.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/venus/core.c b/drivers/media/platform/qcom/venus/core.c
+index e040397acdf3..85c604ddf7e8 100644
+--- a/drivers/media/platform/qcom/venus/core.c
++++ b/drivers/media/platform/qcom/venus/core.c
+@@ -975,6 +975,8 @@ static const struct venus_resources msm8953_res = {
+ 	.cp_nonpixel_start = 0x1000000,
+ 	.cp_nonpixel_size = 0x24800000,
+ 	.dma_mask = 0xddc00000 - 1,
++	/* Loses frames and can hang the core until the next reboot */
++	.dec_codec_blacklist = HFI_VIDEO_CODEC_HEVC,
+ 	.fwname = "venus.mdt", /* FIXME */
+ };
+ 
+-- 
+2.47.3
+

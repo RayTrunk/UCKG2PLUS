@@ -214,11 +214,18 @@ led_menu() {
 	case $c in 1) cloudkey-led off ;; 2) cloudkey-led on 20 ;; 3) cloudkey-led on 128 ;; 4) cloudkey-led on 255 ;; esac
 	msg "$(cloudkey-led)"
 }
+video_menu() {
+	if cloudkey-video --status > /dev/null 2>&1; then
+		msg "$(cloudkey-video --status)\n\nIt reads H.264, VP8, VP9 and MPEG-2 and creates H.264, HEVC and VP8. Reading HEVC is not supported.\n\nUsers need the group video."
+	else
+		yes "Turn on the video decoder and encoder?\n\nThe firmware (0.6 MB) is downloaded from Ubiquiti. It belongs to Qualcomm and has its own license." && term cloudkey-video
+	fi
+}
 hardware_menu() {
 	local c
-	while c=$(ask --cancel-button Back --menu "Kernel $(uname -r)" 18 72 7 \
+	while c=$(ask --cancel-button Back --menu "Kernel $(uname -r)" 18 72 8 \
 		1 "WiFi" 2 "Bluetooth" 3 "Check for a new kernel" 4 "Install the new kernel" 5 "Back to the previous kernel" \
-		6 "Backup battery: $(battery)" 7 "Front $(cloudkey-led)") ; do
+		6 "Backup battery: $(battery)" 7 "Front $(cloudkey-led)" 8 "$(cloudkey-video --status 2>/dev/null)") ; do
 		case $c in
 			1) cloudkey-wifi ;;
 			2) cloudkey-blue ;;
@@ -231,6 +238,7 @@ hardware_menu() {
 					yes "Use the backup battery again?\n\nThe kernel of the latest release is downloaded for it." && term cloudkey-update --battery
 				fi ;;
 			7) led_menu ;;
+			8) video_menu ;;
 		esac
 	done
 }

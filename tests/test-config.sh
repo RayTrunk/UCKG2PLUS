@@ -38,8 +38,12 @@ cloudkey-ssd() { echo "Debian is running from the eMMC."; log cloudkey-ssd "$@";
 cloudkey-wifi() { log cloudkey-wifi "$@"; }
 cloudkey-update() { log cloudkey-update "$@"; }
 cloudkey-blue() { log cloudkey-blue "$@"; }
+cloudkey-video() {
+	if [ "${1:-}" != --status ]; then log cloudkey-video "$@"; return; fi
+	[ -n "${VIDEO:-}" ] && echo "Video: on (decoder /dev/video0, encoder /dev/video1)" || { echo "Video: off"; return 1; }
+}
 cloudkey-led() { [ $# = 0 ] || log cloudkey-led "$@"; echo "LEDs: on, brightness 128"; }
-export -f sh cloudkey-led cloudkey-blue whiptail log ip resolvectl systemctl systemd-run networkctl hostnamectl timedatectl apt-get locale-gen update-locale passwd clear cloudkey-ssd cloudkey-wifi cloudkey-update
+export -f sh cloudkey-video cloudkey-led cloudkey-blue whiptail log ip resolvectl systemctl systemd-run networkctl hostnamectl timedatectl apt-get locale-gen update-locale passwd clear cloudkey-ssd cloudkey-wifi cloudkey-update
 setup() {
 	rm -rf "$W/r" "$W/shown" "$W/log"; export CK_TESTROOT=$W/r
 	mkdir -p "$W"/r/sys/class/net/{eth0/device,wlan0/device,wlan0/phy80211,lo} "$W"/r/{etc/systemd/network,proc}
@@ -89,6 +93,9 @@ setup; run 5 2 - -; check "Bluetooth menu" 'logged cloudkey-blue'
 setup; run 5 7 2 - -; check "LEDs dim" 'logged "cloudkey-led on 20" && shown "Front LEDs: on, brightness 128"'
 setup; run 5 7 1 - -; check "LEDs off" 'logged "cloudkey-led off"'
 setup; run 5 7 - - -; check "LEDs unchanged" '! logged cloudkey-led'
+setup; run 5 8 yes - -; check "video turned on" 'logged "cloudkey-video"'
+setup; run 5 8 - - -; check "video stays off" '! logged cloudkey-video'
+setup; export VIDEO=1; run 5 8 - -; unset VIDEO; check "video is on" '! logged cloudkey-video && shown "Video: on"'
 setup; run 3 4 1 - -; check "WiFi and storage call the other programs" 'logged cloudkey-wifi && logged "cloudkey-ssd --status" && logged "cloudkey-ssd" && [ "$(grep -c cloudkey-ssd $W/log)" = 3 ]'
 setup; rm -r "$W/r/sys/class/net/eth0"; run 2 -; check "without a network card" 'shown "No network card found"'
 OPT=--foo run; check "unknown option" '[ $RC = 2 ]'

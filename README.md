@@ -24,6 +24,7 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Front LEDs | work, show the [state of the system](#front-leds) |
 | Power button | a short press [halts the system](docs/hardware.md#buttons), then the power can be disconnected |
 | Reset button | works as an input device, no function assigned |
+| Video decoder and encoder | work after [setup](#video-decoder-and-encoder), except decoding HEVC; there is no video output |
 | Front display, TRIM | not supported |
 | Installer | tested on one device |
 
@@ -83,7 +84,7 @@ sudo cloudkey-config
 ```
 
 A menu for the device name, password, time zone, time servers and language, a fixed address for the
-network cable, WiFi, the SATA drive, the front LEDs, kernel updates and the backup battery. A new fixed address must be
+network cable, WiFi, the SATA drive, the front LEDs, the video decoder and encoder, kernel updates and the backup battery. A new fixed address must be
 confirmed: without an answer within 3 minutes the previous setting returns, so a typo does not lock you
 out. Confirm by running `sudo cloudkey-config` again at the new address.
 
@@ -195,6 +196,25 @@ for f in cloudkey-bluetooth cloudkey-blue cloudkey-wifi cloudkey-config; do
   sudo chmod 755 /usr/local/sbin/$f
 done
 ```
+
+## Video decoder and encoder
+
+The SoC can decode and encode videos in hardware (Venus). The device has no video output, this is only
+useful for programs that process videos, for example from network cameras.
+
+```sh
+sudo cloudkey-video            # downloads the firmware and starts it
+sudo usermod -aG video USER    # then log in again
+```
+
+The firmware belongs to Qualcomm and is not part of this project. It is downloaded from Ubiquiti (0.6 MB).
+`--status` shows if it is running, `--remove` deletes the firmware.
+
+- **Decoding:** H.264 was tested. With `ffmpeg`, 32 buffers are needed, otherwise it can stop:
+  `ffmpeg -num_capture_buffers 32 -c:v h264_v4l2m2m -i input.mp4 ...`
+- **Encoding:** H.264 and HEVC were tested. The `ffmpeg` 7.1.6 of Debian 13 crashes with `h264_v4l2m2m` and
+  `hevc_v4l2m2m` as encoder, this needs a corrected version.
+- **Decoding HEVC** is disabled, see [docs/hardware.md](docs/hardware.md#video-decoder-and-encoder).
 
 ## Additional USB hardware
 

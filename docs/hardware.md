@@ -44,6 +44,28 @@ channels 36 and 44, reconnecting after a reboot. Speed and range were not measur
 the antenna is made for 5 GHz. About five seconds after the start of the firmware the kernel reports
 `expected cold boot completion`. This was seen on both devices, WiFi and Bluetooth work anyway.
 
+## Video decoder and encoder
+
+Venus works with the driver `venus` (`qcom,msm8953-venus`), as `/dev/video*`. Its firmware (`venus.mdt`,
+`venus.b00` to `venus.b04`) is not in the stock system of the test device. Craig O'Toole found it in the
+[firmware package v4.4.3](https://fw-update.ui.com/api/firmware/0377c850-87d8-4b98-865f-4a8f7d3414ea) of the
+Cloud Key Gen2 (without Plus). It is signed with test keys of Qualcomm and accepted by the Plus.
+`cloudkey-video` loads only the compressed blocks with these files from the package and checks them with SHA-256.
+
+Measured with generated videos of 3 to 4 seconds, 1920x1080, one device:
+
+| | Venus | CPU time | Software (8 cores) | CPU time |
+|---|---|---|---|---|
+| Decode H.264, 120 frames | 70 fps | 0.1 s | 70 fps | 5.9 s |
+| Encode H.264, 90 frames | 50 fps | 0.5 s | 18 fps (`libx264 -preset veryfast`) | 28.1 s |
+| Encode HEVC, 90 frames | 56 fps | 0.5 s | not measured | |
+
+- Decoded H.264 frames are identical to those of the software decoder.
+- H.264 to H.264, 52 s of video: 31 s with one busy core (a corrected `ffmpeg`), up to 78 °C.
+- **HEVC decoding** reports errors and loses frames, and sometimes the core hangs. Then no codec works until the
+  next reboot. Patch 0023 disables it.
+- The other formats that the firmware offers (VP8, VP9, MPEG-2, MPEG-4, VC-1, H.263) are untested.
+
 ## GPIOs
 
 | GPIO | Function |
