@@ -2,7 +2,10 @@
 # Tests cloudkey-update against a simulated boot partition and release server.
 set -u
 U=$(realpath "$(dirname "$0")/../rootfs/overlay/usr/local/sbin/cloudkey-update")
-W=$(mktemp -d); FAIL=0; PORT=18766; OFF=524288
+W=$(mktemp -d) || exit 1; SRV=
+trap 'trap "" INT TERM HUP; [ -z "$SRV" ] || kill $SRV; rm -rf "$W"' EXIT
+trap 'exit 1' INT TERM HUP
+FAIL=0; PORT=18766; OFF=524288
 L=$W/srv/releases/download/v2; mkdir -p "$L"
 linux() {	# file, version: Android header page, gzip kernel, trailing DTB
 	{ printf 'Linux version %s (x@y)\0' "$2"; head -c 300000 /dev/urandom; } | gzip -c > "$1.k"
@@ -30,7 +33,7 @@ class H(http.server.SimpleHTTPRequestHandler):
 http.server.HTTPServer(("127.0.0.1",int(sys.argv[1])),lambda *a:H(*a,directory=sys.argv[2])).serve_forever()
 P
 python3 "$W/srv.py" $PORT "$W/srv" & SRV=$!
-trap 'kill $SRV' EXIT; sleep 1
+sleep 1
 
 device() {	# cmdline, compatible, partition size
 	D=$(mktemp -d -p "$W"); mkdir -p "$D"/{proc/device-tree,dev/disk/by-partlabel}
@@ -96,6 +99,5 @@ device; run -y --file /nonexistent; no "missing file"
 device "" other,board; run -y; no "wrong device"
 device "" ubnt,uck-g2-plus 0; { printf 'ANDROID!'; head -c $((OFF + 1000)) /dev/zero; } > "$B"; cp "$B" "$D/orig"; run -y; no "image larger than the partition"
 printf x | dd of="$L/boot.img" bs=1 seek=600000 conv=notrunc status=none; device; run -y; no "corrupted download"
-kill $SRV; wait $SRV 2>/dev/null; device; run -y; no "server not reachable"
-trap - EXIT
+kill $SRV; wait $SRV 2>/dev/null; SRV=; device; run -y; no "server not reachable"
 [ $FAIL = 0 ] && echo "ALL TESTS OK"; exit $FAIL

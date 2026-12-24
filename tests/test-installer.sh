@@ -4,7 +4,10 @@
 set -u
 I=$(realpath "$(dirname "$0")/../installer/install.sh")
 [ -n "${1:-}" ] && PATH_T="$(realpath "$1")" || PATH_T="$PATH"
-W=$(mktemp -d); S=$W/srv; mkdir -p "$S"; FAIL=0
+W=$(mktemp -d) || exit 1; SRV=; SRV2=
+trap 'trap "" INT TERM HUP; [ -z "$SRV$SRV2" ] || kill $SRV $SRV2; rm -rf "$W"' EXIT
+trap 'exit 1' INT TERM HUP
+S=$W/srv; mkdir -p "$S"; FAIL=0
 head -c 700000 /dev/urandom > "$S/boot.img"; head -c 700000 /dev/urandom > "$S/boot-nobatt.img"
 head -c 4194304 /dev/urandom > "$W/rootfs.ext4"; gzip -c "$W/rootfs.ext4" > "$S/rootfs.ext4.gz"
 (cd "$S" && sha256sum boot.img boot-nobatt.img rootfs.ext4.gz > SHA256SUMS
@@ -31,7 +34,6 @@ WT
 mkdir -p "$W/ti/usr/share/terminfo/x"; echo test > "$W/ti/usr/share/terminfo/x/xterm"; tar -czf "$S2/terminfo.tar.gz" -C "$W/ti" usr
 (cd "$S2" && sha256sum whiptail terminfo.tar.gz >> SHA256SUMS && echo "rootfs.ext4.gz $(stat -c %s rootfs.ext4.gz)" >> SIZES)
 python3 -m http.server $((PORT + 2)) --bind 127.0.0.1 --directory "$S2" >/dev/null 2>&1 & SRV2=$!
-trap 'kill $SRV $SRV2' EXIT
 sleep 1
 
 device() {	# model, unlock byte, appdata size
