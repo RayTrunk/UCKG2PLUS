@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 mkdir -p release
 OUT=$(realpath release)
 TMP=$(mktemp -d)
-CMDLINE="console=ttyMSM0,115200n8 earlycon root=PARTLABEL=appdata rootwait rw"
+CMDLINE="console=ttyMSM0,115200n8 earlycon root=PARTLABEL=appdata rootwait rw consoleblank=60"	# the display burns in and gets warm
 LK2ND_MAX=$((512 * 1024))	# lk2nd expects the Linux image right behind
 
 [ "$(stat -c %s "$LK2ND")" -le $LK2ND_MAX ] || { echo "lk2nd is larger than 512 KiB"; exit 1; }

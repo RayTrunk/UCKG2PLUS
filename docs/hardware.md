@@ -77,7 +77,7 @@ Measured with generated videos of 3 to 4 seconds, 1920x1080, one device:
 | 103 | Battery booster (high only without external power) |
 | 50 | Regulator `eldo2`, only used by the audio codec in the stock DTB; enabling it made no difference for USB |
 | 139 | SS mux; the hog is probably not needed, not verified |
-| 35, 87, 10 | OLED (sp8110): reset, D/C, CS; no driver yet |
+| 35, 87, 10 | OLED (sp8110) on SPI3: reset, D/C, CS; supplies L5 (1.8 V) and L10 (2.85 V) |
 | 93 | Reset button, reports `BTN_0` (`gpio-keys`) |
 | 18, 19 | I2C5 of the LED controller LP5562 at 0x30: channel 2 blue, channel 3 white |
 

@@ -1,0 +1,389 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Girard <16260833+davidgirard@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:21:49 +0100
+Subject: [PATCH] drm/solomon: Support the Visionox SP8110 over SPI
+
+160x60 OLED with 4 bit grayscale, as used in the Cloud Key Gen2 Plus.
+
+From DebKey.
+---
+ drivers/gpu/drm/solomon/ssd130x-spi.c |   5 +
+ drivers/gpu/drm/solomon/ssd130x.c     | 199 +++++++++++++++++++++++++-
+ drivers/gpu/drm/solomon/ssd130x.h     |   8 ++
+ 3 files changed, 210 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/solomon/ssd130x-spi.c b/drivers/gpu/drm/solomon/ssd130x-spi.c
+index b52f5fd592a1..660522e0649f 100644
+--- a/drivers/gpu/drm/solomon/ssd130x-spi.c
++++ b/drivers/gpu/drm/solomon/ssd130x-spi.c
+@@ -129,6 +129,10 @@ static const struct of_device_id ssd130x_of_match[] = {
+ 		.data = &ssd130x_variants[SSD1309_ID],
+ 	},
+ 	/* ssd132x family */
++	{
++		.compatible = "visionox,sp8110",
++		.data = &ssd130x_variants[SP8110_ID],
++	},
+ 	{
+ 		.compatible = "solomon,ssd1322",
+ 		.data = &ssd130x_variants[SSD1322_ID],
+@@ -166,6 +170,7 @@ static const struct spi_device_id ssd130x_spi_id[] = {
+ 	{ "ssd1307", SSD1307_ID },
+ 	{ "ssd1309", SSD1309_ID },
+ 	/* ssd132x family */
++	{ "sp8110", SP8110_ID },
+ 	{ "ssd1322", SSD1322_ID },
+ 	{ "ssd1325", SSD1325_ID },
+ 	{ "ssd1327", SSD1327_ID },
+diff --git a/drivers/gpu/drm/solomon/ssd130x.c b/drivers/gpu/drm/solomon/ssd130x.c
+index 0b0fc6fe3df2..369f226daaad 100644
+--- a/drivers/gpu/drm/solomon/ssd130x.c
++++ b/drivers/gpu/drm/solomon/ssd130x.c
+@@ -193,6 +193,12 @@ const struct ssd130x_deviceinfo ssd130x_variants[] = {
+ 		.family_id = SSD130X_FAMILY,
+ 	},
+ 	/* ssd132x family */
++	[SP8110_ID] = {
++		.default_width = 160,
++		.default_height = 60,
++		.sp8110 = true,
++		.family_id = SSD132X_FAMILY,
++	},
+ 	[SSD1322_ID] = {
+ 		.default_width = 480,
+ 		.default_height = 128,
+@@ -325,6 +331,65 @@ static int ssd130x_run_cmd_seq(struct ssd130x_device *ssd130x, const u8 *seq)
+ 
+ 	return 0;
+ }
++
++static int sp8110_cmd(struct ssd130x_device *d, u8 cmd,
++                      const u8 *args, unsigned int n)
++{
++	int ret = regmap_write(d->regmap, SSD13XX_COMMAND, cmd);
++
++	if (ret || !n)
++		return ret;
++	return regmap_raw_write(d->regmap, SSD13XX_DATA, args, n);
++}
++
++static int sp8110_window(struct ssd130x_device *d)
++{
++	const u8 col[] = { 0x28, 0x4f }, row[] = { 0, 59 }, zero = 0;
++	int ret;
++
++	ret = sp8110_cmd(d, 0x15, col, sizeof(col));
++	if (!ret)
++		ret = sp8110_cmd(d, 0x75, row, sizeof(row));
++	if (!ret)
++		ret = sp8110_cmd(d, 0xa1, &zero, 1);
++	if (!ret)
++		ret = sp8110_cmd(d, 0x5c, NULL, 0);
++	return ret;
++}
++
++/* Caller holds sp8110_lock across the entire transaction. */
++static int sp8110_flush(struct ssd130x_device *d)
++{
++	int ret = sp8110_window(d);
++
++	if (!ret)
++		ret = regmap_raw_write(d->regmap, SSD13XX_DATA,
++				       d->sp8110_frame, 4800);
++	return ret;
++}
++
++static int sp8110_init(struct ssd130x_device *d)
++{
++	static const struct { u8 cmd, n, data[2]; } seq[] = {
++		{0xfd,1,{0x12}}, {0xae,0}, {0x15,2,{0x28,0x4f}},
++		{0x75,2,{0,59}}, {0xa1,1,{0}}, {0xa2,1,{0}},
++		{0xab,1,{1}}, {0xb1,1,{0xf1}}, {0xb3,1,{0x50}},
++		{0xb4,2,{0xa0,0xb5}}, {0xb5,1,{0}}, {0xb6,1,{8}},
++		{0xb9,0}, {0xbb,1,{0x1f}}, {0xbe,1,{1}},
++		{0xc1,1,{0x80}}, {0xc7,1,{0x0a}}, {0xca,1,{59}},
++		{0xd1,2,{0xa2,0x20}}, {0xa6,0}, {0xa0,2,{0x36,1}},
++	};
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(seq); i++) {
++		ret = sp8110_cmd(d, seq[i].cmd, seq[i].data, seq[i].n);
++		if (ret)
++			return ret;
++	}
++	return 0;
++}
++
+ /* Set address range for horizontal/vertical addressing modes */
+ static int ssd130x_set_col_range(struct ssd130x_device *ssd130x,
+ 				 u8 col_start, u8 cols)
+@@ -423,6 +488,29 @@ static int ssd130x_power_on(struct ssd130x_device *ssd130x)
+ 	struct device *dev = ssd130x->dev;
+ 	int ret;
+ 
++	if (ssd130x->device_info->sp8110) {
++		if (ssd130x->sp8110_fault)
++			return -EIO;
++		if (ssd130x->sp8110_powered)
++			return 0;
++		gpiod_set_value_cansleep(ssd130x->reset, 1);
++		ret = regulator_enable(ssd130x->dvdd_reg);
++		if (ret)
++			return ret;
++		ret = regulator_enable(ssd130x->vcc_reg);
++		if (ret) {
++			if (regulator_disable(ssd130x->dvdd_reg))
++				ssd130x->sp8110_fault = true;
++			return ret;
++		}
++		usleep_range(1000, 2000);
++		usleep_range(20, 40);
++		gpiod_set_value_cansleep(ssd130x->reset, 0);
++		msleep(120);
++		ssd130x->sp8110_powered = true;
++		return 0;
++	}
++
+ 	ssd130x_reset(ssd130x);
+ 
+ 	ret = regulator_enable(ssd130x->vcc_reg);
+@@ -445,6 +533,22 @@ static int ssd130x_power_on(struct ssd130x_device *ssd130x)
+ 
+ static void ssd130x_power_off(struct ssd130x_device *ssd130x)
+ {
++	if (ssd130x->device_info->sp8110) {
++		if (ssd130x->sp8110_powered) {
++			gpiod_set_value_cansleep(ssd130x->reset, 1);
++			if (regulator_disable(ssd130x->vcc_reg)) {
++				ssd130x->sp8110_fault = true;
++				dev_err(ssd130x->dev, "SP8110 AVDD disable failed\n");
++			}
++			if (regulator_disable(ssd130x->dvdd_reg)) {
++				ssd130x->sp8110_fault = true;
++				dev_err(ssd130x->dev, "SP8110 DVDD release failed\n");
++			}
++			ssd130x->sp8110_powered = false;
++		}
++		return;
++	}
++
+ 	pwm_disable(ssd130x->pwm);
+ 	pwm_put(ssd130x->pwm);
+ 
+@@ -772,6 +876,20 @@ static int ssd132x_update_rect(struct ssd130x_device *ssd130x,
+ 	unsigned int i, j;
+ 	int ret;
+ 
++	if (ssd130x->device_info->sp8110) {
++		if (rect->x1 || rect->y1 || width != 160 || height != 60)
++			return -EINVAL;
++		mutex_lock(&ssd130x->sp8110_lock);
++		for (i = 0; i < 4800; i++)
++			ssd130x->sp8110_frame[i] =
++				(buf[2*i] & 0xf0) | (buf[2*i+1] >> 4);
++		ret = ssd130x->sp8110_powered ? sp8110_flush(ssd130x) : 0;
++		mutex_unlock(&ssd130x->sp8110_lock);
++		if (ret)
++			dev_err_ratelimited(ssd130x->dev, "SP8110 frame write: %d\n", ret);
++		return ret;
++	}
++
+ 	drm_WARN_ONCE(drm, rect->x1 % segment_width != 0, "x must be aligned to screen segment\n");
+ 
+ 	/*
+@@ -903,6 +1021,15 @@ static void ssd132x_clear_screen(struct ssd130x_device *ssd130x, u8 *data_array)
+ 
+ 	memset(data_array, 0, columns * height);
+ 
++	if (ssd130x->device_info->sp8110) {
++		mutex_lock(&ssd130x->sp8110_lock);
++		memset(ssd130x->sp8110_frame, 0, 4800);
++		if (ssd130x->sp8110_powered && sp8110_flush(ssd130x))
++			dev_err_ratelimited(ssd130x->dev, "SP8110 clear failed\n");
++		mutex_unlock(&ssd130x->sp8110_lock);
++		return;
++	}
++
+ 	/* Write out update in one go since horizontal addressing mode is used */
+ 	ssd130x_write_data(ssd130x, data_array, columns * height);
+ }
+@@ -957,6 +1084,12 @@ static int ssd132x_fb_blit_rect(struct drm_framebuffer *fb,
+ 	unsigned int dst_pitch;
+ 	struct iosys_map dst;
+ 
++	if (ssd130x->device_info->sp8110) {
++		rect->x1 = rect->y1 = 0;
++		rect->x2 = 160;
++		rect->y2 = 60;
++	}
++
+ 	/* Align x to display segment boundaries */
+ 	rect->x1 = round_down(rect->x1, SSD132X_SEGMENT_WIDTH);
+ 	rect->x2 = min_t(unsigned int, round_up(rect->x2, SSD132X_SEGMENT_WIDTH),
+@@ -967,6 +1100,8 @@ static int ssd132x_fb_blit_rect(struct drm_framebuffer *fb,
+ 	iosys_map_set_vaddr(&dst, buf);
+ 	drm_fb_xrgb8888_to_gray8(&dst, &dst_pitch, vmap, fb, rect, fmtcnv_state);
+ 
++	if (ssd130x->device_info->sp8110)
++		return ssd132x_update_rect(ssd130x, rect, buf, data_array);
+ 	ssd132x_update_rect(ssd130x, rect, buf, data_array);
+ 
+ 	return 0;
+@@ -1190,6 +1325,8 @@ static void ssd132x_primary_plane_atomic_update(struct drm_plane *plane,
+ 				     ssd130x_plane_state->buffer,
+ 				     ssd130x_crtc_state->data_array,
+ 				     &shadow_plane_state->fmtcnv_state);
++		if (drm_to_ssd130x(drm)->device_info->sp8110)
++			break;
+ 	}
+ 
+ 	drm_gem_fb_end_cpu_access(fb, DMA_FROM_DEVICE);
+@@ -1575,6 +1712,25 @@ static void ssd132x_encoder_atomic_enable(struct drm_encoder *encoder,
+ 	struct ssd130x_device *ssd130x = drm_to_ssd130x(drm);
+ 	int ret;
+ 
++	if (ssd130x->device_info->sp8110) {
++		mutex_lock(&ssd130x->sp8110_lock);
++		ret = ssd130x_power_on(ssd130x);
++		if (!ret)
++			ret = sp8110_init(ssd130x);
++		if (!ret)
++			ret = sp8110_flush(ssd130x);
++		if (!ret)
++			ret = sp8110_cmd(ssd130x, 0xaf, NULL, 0);
++		if (ret) {
++			dev_err(ssd130x->dev, "SP8110 enable failed: %d\n", ret);
++			ssd130x_power_off(ssd130x);
++		}
++		mutex_unlock(&ssd130x->sp8110_lock);
++		if (!ret)
++			backlight_enable(ssd130x->bl_dev);
++		return;
++	}
++
+ 	ret = ssd130x_power_on(ssd130x);
+ 	if (ret)
+ 		return;
+@@ -1624,6 +1780,17 @@ static void ssd130x_encoder_atomic_disable(struct drm_encoder *encoder,
+ 	struct drm_device *drm = encoder->dev;
+ 	struct ssd130x_device *ssd130x = drm_to_ssd130x(drm);
+ 
++	if (ssd130x->device_info->sp8110) {
++		backlight_disable(ssd130x->bl_dev);
++		mutex_lock(&ssd130x->sp8110_lock);
++		if (ssd130x->sp8110_powered &&
++		    sp8110_cmd(ssd130x, 0xae, NULL, 0))
++			dev_err(ssd130x->dev, "SP8110 blank failed\n");
++		ssd130x_power_off(ssd130x);
++		mutex_unlock(&ssd130x->sp8110_lock);
++		return;
++	}
++
+ 	backlight_disable(ssd130x->bl_dev);
+ 
+ 	ssd130x_write_cmd(ssd130x, 1, SSD13XX_DISPLAY_OFF);
+@@ -1700,6 +1867,16 @@ static int ssd130x_update_bl(struct backlight_device *bdev)
+ 
+ 	ssd130x->contrast = brightness;
+ 
++	if (ssd130x->device_info->sp8110) {
++		u8 level = clamp_val(brightness, 0, 15);
++
++		mutex_lock(&ssd130x->sp8110_lock);
++		ret = ssd130x->sp8110_powered ?
++			sp8110_cmd(ssd130x, 0xc7, &level, 1) : 0;
++		mutex_unlock(&ssd130x->sp8110_lock);
++		return ret;
++	}
++
+ 	ret = ssd130x_write_cmd(ssd130x, 1, SSD13XX_CONTRAST);
+ 	if (ret < 0)
+ 		return ret;
+@@ -1899,7 +2076,16 @@ static int ssd130x_get_resources(struct ssd130x_device *ssd130x)
+ 		return dev_err_probe(dev, PTR_ERR(ssd130x->reset),
+ 				     "Failed to get reset gpio\n");
+ 
+-	ssd130x->vcc_reg = devm_regulator_get(dev, "vcc");
++	if (ssd130x->device_info->sp8110) {
++		if (!ssd130x->reset || ssd130x->width != 160 || ssd130x->height != 60)
++			return -EINVAL;
++		ssd130x->dvdd_reg = devm_regulator_get(dev, "dvdd");
++		if (IS_ERR(ssd130x->dvdd_reg))
++			return dev_err_probe(dev, PTR_ERR(ssd130x->dvdd_reg),
++					     "Failed to get DVDD regulator\n");
++	}
++	ssd130x->vcc_reg = devm_regulator_get(dev,
++			ssd130x->device_info->sp8110 ? "avdd" : "vcc");
+ 	if (IS_ERR(ssd130x->vcc_reg))
+ 		return dev_err_probe(dev, PTR_ERR(ssd130x->vcc_reg),
+ 				     "Failed to get VCC regulator\n");
+@@ -1929,6 +2115,13 @@ struct ssd130x_device *ssd130x_probe(struct device *dev, struct regmap *regmap)
+ 	if (ssd130x->device_info->page_mode_only)
+ 		ssd130x->page_address_mode = 1;
+ 
++	if (ssd130x->device_info->sp8110) {
++		mutex_init(&ssd130x->sp8110_lock);
++		ssd130x->sp8110_frame = devm_kzalloc(dev, 4800, GFP_KERNEL);
++		if (!ssd130x->sp8110_frame)
++			return ERR_PTR(-ENOMEM);
++	}
++
+ 	ssd130x_parse_properties(ssd130x);
+ 
+ 	ret = ssd130x_get_resources(ssd130x);
+@@ -1942,8 +2135,10 @@ struct ssd130x_device *ssd130x_probe(struct device *dev, struct regmap *regmap)
+ 		return ERR_PTR(dev_err_probe(dev, PTR_ERR(bl),
+ 					     "Unable to register backlight device\n"));
+ 
++	if (ssd130x->device_info->sp8110)
++		ssd130x->contrast = 10;
+ 	bl->props.brightness = ssd130x->contrast;
+-	bl->props.max_brightness = MAX_CONTRAST;
++	bl->props.max_brightness = ssd130x->device_info->sp8110 ? 15 : MAX_CONTRAST;
+ 	ssd130x->bl_dev = bl;
+ 
+ 	ret = ssd130x_init_modeset(ssd130x);
+diff --git a/drivers/gpu/drm/solomon/ssd130x.h b/drivers/gpu/drm/solomon/ssd130x.h
+index a4554018bb2a..a2abe1d76056 100644
+--- a/drivers/gpu/drm/solomon/ssd130x.h
++++ b/drivers/gpu/drm/solomon/ssd130x.h
+@@ -19,6 +19,7 @@
+ #include <drm/drm_encoder.h>
+ 
+ #include <linux/regmap.h>
++#include <linux/mutex.h>
+ 
+ #define SSD13XX_DATA				0x40
+ #define SSD13XX_COMMAND				0x80
+@@ -37,6 +38,7 @@ enum ssd130x_variants {
+ 	SSD1307_ID,
+ 	SSD1309_ID,
+ 	/* ssd132x family */
++	SP8110_ID,
+ 	SSD1322_ID,
+ 	SSD1325_ID,
+ 	SSD1327_ID,
+@@ -51,6 +53,7 @@ struct ssd130x_deviceinfo {
+ 	u32 default_dclk_frq;
+ 	u32 default_width;
+ 	u32 default_height;
++	bool sp8110;
+ 	bool need_pwm;
+ 	bool need_chargepump;
+ 	bool page_mode_only;
+@@ -95,6 +98,11 @@ struct ssd130x_device {
+ 	struct pwm_device *pwm;
+ 	struct gpio_desc *reset;
+ 	struct regulator *vcc_reg;
++	struct regulator *dvdd_reg;
++	bool sp8110_powered;
++	bool sp8110_fault;
++	struct mutex sp8110_lock;
++	u8 *sp8110_frame;
+ 	u32 vcomh;
+ 	u32 width;
+ 	/* Cached address ranges */
+-- 
+2.47.3
+

@@ -25,7 +25,8 @@ Unofficial project, not affiliated with or endorsed by Ubiquiti. **Use at your o
 | Power button | a short press [halts the system](docs/hardware.md#buttons), then the power can be disconnected |
 | Reset button | works as an input device, no function assigned |
 | Video decoder and encoder | work after [setup](#video-decoder-and-encoder), except decoding HEVC; there is no video output |
-| Front display, TRIM | not supported |
+| Front display | [text console](#front-display), confirmed on another device; the display of the test device stays dark |
+| TRIM | not supported |
 | Installer | tested on one device |
 
 ## Installation
@@ -115,16 +116,19 @@ the device off, remove the drive and start again to get to the emergency system.
 `sudo cloudkey-led off` turns them off, `sudo cloudkey-led on 20` turns them on with a brightness of 1 to 255.
 Both are also in `cloudkey-config` under "Hardware and kernel". This needs a kernel newer than v0.3.0.
 
-Systems installed with v0.3.0 or older also need the programs:
+Systems installed with v0.3.0 or older also need the [new programs](#new-programs-for-older-installations).
+
+## Front display
+
+The display (160x60 pixels) shows the text console of the system. It turns off after one minute, because the
+picture would burn in and the display warms the device. To turn it on again and to write to it:
 
 ```sh
-U=https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay
-for f in cloudkey-led cloudkey-config; do
-  sudo curl -fLo /usr/local/sbin/$f $U/usr/local/sbin/$f && sudo chmod 755 /usr/local/sbin/$f
-done
-sudo curl -fLo /etc/systemd/system/cloudkey-led.service $U/etc/systemd/system/cloudkey-led.service
-sudo systemctl daemon-reload && sudo cloudkey-led on
+sudo sh -c 'printf "\033[13]\033[2J\033[HHello" > /dev/tty1'
 ```
+
+Programs can draw on `/dev/fb0` or through DRM (`/dev/dri/card*`). To leave the display on, change the time to
+0 with `sudo sh -c 'printf "\033[9;0]" > /dev/tty1'`.
 
 ## Updates
 
@@ -151,6 +155,25 @@ sudo apt update && sudo apt install -y curl
 sudo curl -fLo /usr/local/sbin/cloudkey-update https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay/usr/local/sbin/cloudkey-update
 sudo chmod 755 /usr/local/sbin/cloudkey-update
 ```
+
+### New programs for older installations
+
+`cloudkey-update` only replaces the kernel. Systems installed with v0.3.0 or older get the programs for the
+LEDs, the video decoder and the power button with:
+
+```sh
+U=https://raw.githubusercontent.com/RayTrunk/UCKG2PLUS/main/rootfs/overlay
+for f in cloudkey-update cloudkey-config cloudkey-led cloudkey-video; do
+  sudo curl -fLo /usr/local/sbin/$f $U/usr/local/sbin/$f && sudo chmod 755 /usr/local/sbin/$f
+done
+for f in systemd/system/cloudkey-led.service systemd/logind.conf.d/10-power-button.conf; do
+  sudo curl -fL --create-dirs -o /etc/$f $U/etc/$f && sudo chmod 644 /etc/$f
+done
+sudo systemctl daemon-reload && sudo systemctl enable cloudkey-led
+```
+
+Then install the new kernel with `sudo cloudkey-update` and reboot. Without the file for the power button, the
+device starts again a few seconds after a press while PoE is connected.
 
 If a new kernel does not start, boot into the recovery (see [Installation](#installation), steps 2
 and 3) and restore the previous one. Your data is kept:
@@ -256,7 +279,7 @@ Hardware details: [docs/hardware.md](docs/hardware.md)
 
 Built on [msm8953-mainline/linux](https://github.com/msm8953-mainline/linux),
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) and [Debian](https://www.debian.org).
-The LED and button patches are by David Girard (DebKey), the idea of the LED states is from Craig O'Toole.
+The display, LED and button patches are by David Girard (DebKey), the idea of the LED states is from Craig O'Toole.
 The scripts, the documentation and the 3D-printable case in this repository are under the
 [MIT license](LICENSE). This does not cover `kernel/` (GPL-2.0, individual files as marked) and `lk2nd/` (license of lk2nd). The kernel,
 lk2nd and the Debian packages in the released images keep their own licenses. The sources for the

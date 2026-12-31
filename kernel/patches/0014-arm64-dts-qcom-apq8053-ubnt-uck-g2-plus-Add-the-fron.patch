@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: David Girard <16260833+davidgirard@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 19:21:50 +0100
+Subject: [PATCH] arm64: dts: qcom: apq8053-ubnt-uck-g2-plus: Add the front
+ display
+
+L10 is 2.85 V in the stock device tree and only supplies the display.
+
+From DebKey.
+---
+ .../dts/qcom/apq8053-ubnt-uck-g2-plus.dts     | 24 ++++++++++++++++---
+ 1 file changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+index 78ee5eb9e14d..9f62229c2052 100644
+--- a/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
++++ b/arch/arm64/boot/dts/qcom/apq8053-ubnt-uck-g2-plus.dts
+@@ -7,7 +7,7 @@
+  * RAM:   3 GB, eMMC: 32 GB
+  *
+  * Ethernet (AX88179) and SATA (ASM1153) sit behind an internal TI USB3 hub.
+- * Display (sp8110 SPI) and rack controller are not modelled yet.
++ * The rack controller is not modelled yet.
+  */
+ /dts-v1/;
+ 
+@@ -224,9 +224,10 @@ pm8953_l9: l9 {
+ 			regulator-max-microvolt = <3300000>;
+ 		};
+ 
++		/* Only used by the display */
+ 		pm8953_l10: l10 {
+-			regulator-min-microvolt = <3300000>;
+-			regulator-max-microvolt = <3300000>;
++			regulator-min-microvolt = <2850000>;
++			regulator-max-microvolt = <2850000>;
+ 		};
+ 
+ 		pm8953_l11: l11 {
+@@ -387,6 +388,23 @@ led@3 {
+ 	};
+ };
+ 
++/* Front display */
++&spi_3 {
++	status = "okay";
++
++	display@0 {
++		compatible = "visionox,sp8110";
++		reg = <0>;
++		spi-max-frequency = <4000000>;
++		spi-cpol;
++		spi-cpha;
++		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
++		dc-gpios = <&tlmm 87 GPIO_ACTIVE_HIGH>;
++		dvdd-supply = <&pm8953_l5>;
++		avdd-supply = <&pm8953_l10>;
++	};
++};
++
+ &tlmm {
+ 	/* Locked by TrustZone; even the stock kernel crashes when reading GPIO 0 */
+ 	gpio-reserved-ranges = <0 4>, <16 2>, <96 4>, <111 1>, <126 1>, <135 4>;
+-- 
+2.47.3
+

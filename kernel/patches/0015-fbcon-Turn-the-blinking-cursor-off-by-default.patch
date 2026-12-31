@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud Key Debian <cloudkey@localhost>
+Date: Tue, 22 Dec 2026 10:27:09 +0100
+Subject: [PATCH] fbcon: Turn the blinking cursor off by default
+
+Every blink sends the complete picture to the SPI display of the Cloud Key
+Gen2 Plus. Without DMA this caused about 3500 interrupts per second, even on
+an idle system. It can be turned on again with
+/sys/class/graphics/fbcon/cursor_blink.
+---
+ drivers/video/fbdev/core/fbcon.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
+index 01715873ea49..e6156f003c81 100644
+--- a/drivers/video/fbdev/core/fbcon.c
++++ b/drivers/video/fbdev/core/fbcon.c
+@@ -174,7 +174,7 @@ static const struct consw fb_con;
+ 
+ #define advance_row(p, delta) (unsigned short *)((unsigned long)(p) + (delta) * vc->vc_size_row)
+ 
+-static bool fbcon_cursor_blink = true;
++static bool fbcon_cursor_blink;
+ 
+ #define divides(a, b)	((!(a) || (b)%(a)) ? 0 : 1)
+ 
+-- 
+2.47.3
+
