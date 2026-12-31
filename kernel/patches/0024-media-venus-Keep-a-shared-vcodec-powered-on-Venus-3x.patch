@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud-Key-Debian <cloudkey@localhost>
+Date: Fri, 1 Jan 2027 00:20:33 +0100
+Subject: [PATCH] media: venus: Keep a shared vcodec powered on Venus 3xx
+
+MSM8953 has a single vcodec for the decoder and the encoder. When one of
+them was suspended, two seconds after its last use, the driver switched
+the power control of the vcodec although the other one was still working.
+An encoder running at that time stopped and Venus did not work any more
+until the next reboot:
+
+  qcom-venus 1d00000.venus: wait for cpu and video core idle fail (-110)
+
+Only touch the power control for the first and the last user if there is
+just one vcodec.
+---
+ drivers/media/platform/qcom/venus/core.c      |  2 +
+ drivers/media/platform/qcom/venus/core.h      |  4 ++
+ .../media/platform/qcom/venus/pm_helpers.c    | 62 ++++++++++++-------
+ 3 files changed, 46 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/venus/core.c b/drivers/media/platform/qcom/venus/core.c
+index 85c604ddf7e8..3936e996b44d 100644
+--- a/drivers/media/platform/qcom/venus/core.c
++++ b/drivers/media/platform/qcom/venus/core.c
+@@ -410,6 +410,7 @@ static int venus_probe(struct platform_device *pdev)
+ 		return -ENODEV;
+ 
+ 	mutex_init(&core->pm_lock);
++	mutex_init(&core->vcodec_lock);
+ 
+ 	core->pm_ops = venus_pm_get(core->res->hfi_version);
+ 	if (!core->pm_ops)
+@@ -562,6 +563,7 @@ static void venus_remove(struct platform_device *pdev)
+ 
+ 	hfi_destroy(core);
+ 
++	mutex_destroy(&core->vcodec_lock);
+ 	mutex_destroy(&core->pm_lock);
+ 	mutex_destroy(&core->lock);
+ 	venus_dbgfs_deinit(core);
+diff --git a/drivers/media/platform/qcom/venus/core.h b/drivers/media/platform/qcom/venus/core.h
+index 46705a666776..5ab3e5114d64 100644
+--- a/drivers/media/platform/qcom/venus/core.h
++++ b/drivers/media/platform/qcom/venus/core.h
+@@ -174,6 +174,8 @@ struct venus_format {
+  * @core_ops:	the core operations
+  * @pm_ops:	a pointer to pm operations
+  * @pm_lock:	a lock for PM operations
++ * @vcodec_lock:	a lock for the power control of the vcodec
++ * @vcodec_users:	number of powered decoder and encoder devices
+  * @enc_codecs:	encoders supported by this core
+  * @dec_codecs:	decoders supported by this core
+  * @max_sessions_supported:	holds the maximum number of sessions
+@@ -235,6 +237,8 @@ struct venus_core {
+ 	const struct hfi_core_ops *core_ops;
+ 	const struct venus_pm_ops *pm_ops;
+ 	struct mutex pm_lock;
++	struct mutex vcodec_lock;
++	unsigned int vcodec_users;
+ 	unsigned long enc_codecs;
+ 	unsigned long dec_codecs;
+ 	unsigned int max_sessions_supported;
+diff --git a/drivers/media/platform/qcom/venus/pm_helpers.c b/drivers/media/platform/qcom/venus/pm_helpers.c
+index e88e66be4f6d..dacfad61c322 100644
+--- a/drivers/media/platform/qcom/venus/pm_helpers.c
++++ b/drivers/media/platform/qcom/venus/pm_helpers.c
+@@ -487,6 +487,44 @@ vcodec_control_v3(struct venus_core *core, u32 session_type, bool enable)
+ 		writel(1, ctrl);
+ }
+ 
++static int vcodec_power_v3(struct venus_core *core, u32 session_type,
++			   struct clk **clks, int on)
++{
++	bool control;
++	int ret = 0;
++
++	mutex_lock(&core->vcodec_lock);
++
++	/*
++	 * With a single vcodec the decoder and the encoder share the hardware.
++	 * Switching the power control would stop the other one in its work.
++	 */
++	if (on == POWER_ON)
++		control = !core->vcodec_users++;
++	else
++		control = !--core->vcodec_users;
++	if (core->res->vcodec_num != 1)
++		control = true;
++
++	if (control)
++		vcodec_control_v3(core, session_type, true);
++
++	if (on == POWER_ON) {
++		ret = vcodec_clks_enable(core, clks);
++		if (ret)
++			core->vcodec_users--;
++	} else {
++		vcodec_clks_disable(core, clks);
++	}
++
++	if (control)
++		vcodec_control_v3(core, session_type, false);
++
++	mutex_unlock(&core->vcodec_lock);
++
++	return ret;
++}
++
+ static int vdec_get_v3(struct device *dev)
+ {
+ 	struct venus_core *core = dev_get_drvdata(dev);
+@@ -498,18 +536,8 @@ static int vdec_get_v3(struct device *dev)
+ static int vdec_power_v3(struct device *dev, int on)
+ {
+ 	struct venus_core *core = dev_get_drvdata(dev);
+-	int ret = 0;
+-
+-	vcodec_control_v3(core, VIDC_SESSION_TYPE_DEC, true);
+-
+-	if (on == POWER_ON)
+-		ret = vcodec_clks_enable(core, core->vcodec0_clks);
+-	else
+-		vcodec_clks_disable(core, core->vcodec0_clks);
+ 
+-	vcodec_control_v3(core, VIDC_SESSION_TYPE_DEC, false);
+-
+-	return ret;
++	return vcodec_power_v3(core, VIDC_SESSION_TYPE_DEC, core->vcodec0_clks, on);
+ }
+ 
+ static int venc_get_v3(struct device *dev)
+@@ -523,18 +551,8 @@ static int venc_get_v3(struct device *dev)
+ static int venc_power_v3(struct device *dev, int on)
+ {
+ 	struct venus_core *core = dev_get_drvdata(dev);
+-	int ret = 0;
+-
+-	vcodec_control_v3(core, VIDC_SESSION_TYPE_ENC, true);
+ 
+-	if (on == POWER_ON)
+-		ret = vcodec_clks_enable(core, core->vcodec1_clks);
+-	else
+-		vcodec_clks_disable(core, core->vcodec1_clks);
+-
+-	vcodec_control_v3(core, VIDC_SESSION_TYPE_ENC, false);
+-
+-	return ret;
++	return vcodec_power_v3(core, VIDC_SESSION_TYPE_ENC, core->vcodec1_clks, on);
+ }
+ 
+ static const struct venus_pm_ops pm_ops_v3 = {
+-- 
+2.47.3
+

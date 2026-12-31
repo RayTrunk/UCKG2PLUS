@@ -64,6 +64,9 @@ Measured with generated videos of 3 to 4 seconds, 1920x1080, one device:
 - H.264 to H.264, 52 s of video: 31 s with one busy core (a corrected `ffmpeg`), up to 78 °C.
 - **HEVC decoding** reports errors and loses frames, and sometimes the core hangs. Then no codec works until the
   next reboot. Patch 0023 disables it.
+- Decoder and encoder share one video core. In v0.4.0 (kernel ck16) an encoder could stop when the decoder was
+  switched off two seconds after its last use, then no codec worked until the next reboot. Patch 0024 fixes this:
+  16 encodes with different delays and decoding while encoding ran without errors on one device.
 - The other formats that the firmware offers (VP8, VP9, MPEG-2, MPEG-4, VC-1, H.263) are untested.
 
 ## GPIOs
