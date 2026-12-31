@@ -94,6 +94,7 @@ keep_root() {	# start from the same partition as now if it is not the standard o
 	{ printf '%s' "$cmd"; head -c $((512 - ${#cmd})) /dev/zero; } |
 		dd of="$1" bs=512 seek=64 oflag=seek_bytes iflag=fullblock conv=notrunc status=none
 }
+has_files() { [ -n "$(ls -A "$MODS/$VER" 2>/dev/null)" ]; }	# is there already something for this kernel?
 install_modules() {	# unpack $TAR to $MODS/$VER
 	rm -rf "$MODS/.new"
 	mkdir -p "$MODS/.new"
@@ -155,17 +156,24 @@ fi
 echo "Running kernel: $(uname -r)"
 echo "New kernel:     $VER"
 if current "$NEW" && [ -z "$FORCE" ]; then
-	if [ -n "$TAR" ] && [ ! -f "$MODS/$VER/modules.dep" ] && [ $MODE != check ]; then
-		install_modules
-		echo "The missing kernel modules were installed."
-	fi
 	echo "Already installed."
+	if [ ! -f "$MODS/$VER/modules.dep" ]; then
+		if [ $MODE = check ] || [ -z "$TAR" ]; then
+			echo "But its kernel modules are missing or incomplete. To install them:"
+			echo "  sudo cloudkey-update${FILE:+ --file $FILE   (needs modules.tar.gz next to it)}"
+		else
+			! has_files || confirm "$MODS/$VER is incomplete. Replace everything in it?"
+			install_modules
+			echo "The missing kernel modules were installed."
+		fi
+	fi
 	exit 0
 fi
 if [ $MODE = check ]; then
 	echo "An update is available: sudo cloudkey-update"
 	exit 0
 fi
+[ -z "$TAR" ] || ! has_files || echo "All files in $MODS/$VER are replaced."
 confirm "Write this kernel to the boot partition?"
 
 # --- Modules first, they do not affect the old kernel. Then save the old image and write ---

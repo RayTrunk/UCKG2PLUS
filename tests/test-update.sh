@@ -55,6 +55,18 @@ run -y; ok "update writes the kernel and keeps lk2nd" '[ $RC = 0 ] && has new &&
 ok "partition size unchanged" '[ $(stat -c %s $B) = $(stat -c %s $D/orig) ]'
 ok "modules of the new kernel are installed" 'mod 7.3.1-new && [ ! -e $D/usr/lib/modules/.new ]'
 rm -r "$D/usr/lib/modules/7.3.1-new"; run -y; ok "missing modules are added" '[ $RC = 0 ] && mod 7.3.1-new && has new'
+# --- Incomplete modules of the installed kernel: report them, ask before replacing files ---
+M='$D/usr/lib/modules/7.3.1-new'
+broken() { device; run -y; rm "$D/usr/lib/modules/7.3.1-new/modules.dep"; echo own > "$D/usr/lib/modules/7.3.1-new/own"; }
+broken; run --check; ok "check reports incomplete modules and changes nothing" '[ $RC = 0 ] && grep -q "modules are missing or incomplete" $W/out && ! mod 7.3.1-new && [ -f '"$M"'/own ]'
+run; ok "incomplete modules: without confirmation nothing is replaced" '[ $RC != 0 ] && [ -f '"$M"'/own ] && ! mod 7.3.1-new && has new'
+echo y > "$W/yes"; IN=$W/yes run; ok "incomplete modules: replaced after confirmation" '[ $RC = 0 ] && mod 7.3.1-new && [ ! -e '"$M"'/own ]'
+broken; run -y; ok "incomplete modules: -y does not ask" '[ $RC = 0 ] && mod 7.3.1-new && has new'
+broken; cp "$L/boot.img" "$W/boot.img"; run -y --file "$W/boot.img"; ok "incomplete modules without an archive are reported" '[ $RC = 0 ] && grep -q "modules are missing or incomplete" $W/out && grep -q -- "--file $W/boot.img" $W/out && [ -f '"$M"'/own ]'
+rm -r "$D/usr/lib/modules/7.3.1-new"; run; ok "missing directory: modules are added without a question" '[ $RC = 0 ] && mod 7.3.1-new'
+run --check; ok "check with complete modules: no warning" '[ $RC = 0 ] && grep -q "Already installed" $W/out && ! grep -q incomplete $W/out'
+device; mkdir -p "$D/usr/lib/modules/7.3.1-new"; echo own > "$D/usr/lib/modules/7.3.1-new/own"; run; ok "new kernel: the question mentions existing modules" '[ $RC != 0 ] && same && grep -q "are replaced" $W/out && [ -f '"$M"'/own ]'
+device; run -y
 run -y; ok "second run: already installed" '[ $RC = 0 ] && grep -q "Already installed" $W/out'
 run -y --force; ok "force rewrites the same kernel" '[ $RC = 0 ] && grep -q Done $W/out && has new'
 run --rollback -y; ok "rollback still restores the old kernel exactly" '[ $RC = 0 ] && same'
