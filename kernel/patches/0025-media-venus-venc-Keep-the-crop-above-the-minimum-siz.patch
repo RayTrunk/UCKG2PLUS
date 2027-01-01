@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud-Key-Debian <cloudkey@localhost>
+Date: Fri, 1 Jan 2027 20:06:54 +0100
+Subject: [PATCH] media: venus: venc: Keep the crop above the minimum size
+
+The crop rectangle was only checked against the upper limit. With a
+smaller width than the firmware supports, H.264 encoding on MSM8953 fails
+with a fatal firmware error when the buffers are requested, and Venus is
+not usable until the recovery has finished:
+
+  qcom-venus 1d00000.venus: SFR message from FW: ... Err_Fatal - ...
+
+Use the minimum size instead and return it to the application, as it is
+already done for odd sizes.
+---
+ drivers/media/platform/qcom/venus/venc.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
+index eff5e230b509..58319a547f3b 100644
+--- a/drivers/media/platform/qcom/venus/venc.c
++++ b/drivers/media/platform/qcom/venus/venc.c
+@@ -372,8 +372,9 @@ venc_s_selection(struct file *file, void *fh, struct v4l2_selection *s)
+ 	    s->r.height > inst->out_height)
+ 		return -EINVAL;
+ 
+-	s->r.width = ALIGN(s->r.width, 2);
+-	s->r.height = ALIGN(s->r.height, 2);
++	/* The firmware fails fatally below its minimum */
++	s->r.width = max(ALIGN(s->r.width, 2), frame_width_min(inst));
++	s->r.height = max(ALIGN(s->r.height, 2), frame_height_min(inst));
+ 
+ 	switch (s->target) {
+ 	case V4L2_SEL_TGT_CROP:
+-- 
+2.47.3
+

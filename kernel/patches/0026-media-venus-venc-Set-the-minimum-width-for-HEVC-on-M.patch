@@ -1,0 +1,142 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Cloud-Key-Debian <cloudkey@localhost>
+Date: Fri, 1 Jan 2027 20:06:54 +0100
+Subject: [PATCH] media: venus: venc: Set the minimum width for HEVC on MSM8953
+
+The firmware reports a minimum width of 82 for all codecs, but HEVC
+encoding fails with a fatal firmware error for a width of 160 and less.
+162 and more work, with any height from 16. Measured with the firmware
+VIDEO.VE.4.4-00007.
+
+Report and use the real minimum. If the application sets the codec after
+the raw format, widen the raw format as well.
+---
+ drivers/media/platform/qcom/venus/core.c |  2 ++
+ drivers/media/platform/qcom/venus/core.h |  1 +
+ drivers/media/platform/qcom/venus/venc.c | 37 ++++++++++++++++++++----
+ 3 files changed, 35 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/venus/core.c b/drivers/media/platform/qcom/venus/core.c
+index 3936e996b44d..1b2e405a731f 100644
+--- a/drivers/media/platform/qcom/venus/core.c
++++ b/drivers/media/platform/qcom/venus/core.c
+@@ -979,6 +979,8 @@ static const struct venus_resources msm8953_res = {
+ 	.dma_mask = 0xddc00000 - 1,
+ 	/* Loses frames and can hang the core until the next reboot */
+ 	.dec_codec_blacklist = HFI_VIDEO_CODEC_HEVC,
++	/* The firmware reports 82 for all codecs, but HEVC fails up to 160 */
++	.enc_hevc_width_min = 162,
+ 	.fwname = "venus.mdt", /* FIXME */
+ };
+ 
+diff --git a/drivers/media/platform/qcom/venus/core.h b/drivers/media/platform/qcom/venus/core.h
+index 5ab3e5114d64..52f6d18e95cf 100644
+--- a/drivers/media/platform/qcom/venus/core.h
++++ b/drivers/media/platform/qcom/venus/core.h
+@@ -90,6 +90,7 @@ struct venus_resources {
+ 	unsigned int vcodec_num;
+ 	const u32 dec_codec_blacklist;
+ 	const u32 enc_codec_blacklist;
++	u32 enc_hevc_width_min;
+ 	const char * const resets[VIDC_RESETS_NUM_MAX];
+ 	unsigned int resets_num;
+ 	enum hfi_version hfi_version;
+diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
+index 58319a547f3b..0b3864644fa9 100644
+--- a/drivers/media/platform/qcom/venus/venc.c
++++ b/drivers/media/platform/qcom/venus/venc.c
+@@ -171,13 +171,23 @@ static int venc_enum_fmt(struct file *file, void *fh, struct v4l2_fmtdesc *f)
+ 	return 0;
+ }
+ 
++static u32 venc_width_min(struct venus_inst *inst, u32 pixfmt)
++{
++	u32 min = frame_width_min(inst);
++
++	if (pixfmt == V4L2_PIX_FMT_HEVC)
++		min = max(min, inst->core->res->enc_hevc_width_min);
++
++	return min;
++}
++
+ static const struct venus_format *
+ venc_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
+ {
+ 	struct v4l2_pix_format_mplane *pixmp = &f->fmt.pix_mp;
+ 	struct v4l2_plane_pix_format *pfmt = pixmp->plane_fmt;
+ 	const struct venus_format *fmt;
+-	u32 sizeimage;
++	u32 sizeimage, codec;
+ 
+ 	memset(pfmt[0].reserved, 0, sizeof(pfmt[0].reserved));
+ 	memset(pixmp->reserved, 0, sizeof(pixmp->reserved));
+@@ -195,7 +205,12 @@ venc_try_fmt_common(struct venus_inst *inst, struct v4l2_format *f)
+ 			return NULL;
+ 	}
+ 
+-	pixmp->width = clamp(pixmp->width, frame_width_min(inst),
++	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++		codec = fmt->pixfmt;
++	else
++		codec = inst->fmt_cap->pixfmt;
++
++	pixmp->width = clamp(pixmp->width, venc_width_min(inst, codec),
+ 			     frame_width_max(inst));
+ 	pixmp->height = clamp(pixmp->height, frame_height_min(inst),
+ 			      frame_height_max(inst));
+@@ -242,6 +257,7 @@ static int venc_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
+ 	struct v4l2_format format;
+ 	u32 pixfmt_out = 0, pixfmt_cap = 0;
+ 	struct vb2_queue *q;
++	u32 width_min;
+ 
+ 	q = v4l2_m2m_get_vq(inst->m2m_ctx, f->type);
+ 
+@@ -260,6 +276,16 @@ static int venc_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
+ 	} else if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+ 		pixfmt_cap = pixmp->pixelformat;
+ 		pixfmt_out = inst->fmt_out->pixfmt;
++
++		/* The new codec may need a wider OUTPUT format */
++		width_min = ALIGN(venc_width_min(inst, pixfmt_cap), 128);
++		if (inst->out_width < width_min) {
++			q = v4l2_m2m_get_vq(inst->m2m_ctx,
++					    V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
++			if (vb2_is_busy(q))
++				return -EBUSY;
++			inst->out_width = width_min;
++		}
+ 	}
+ 
+ 	memset(&format, 0, sizeof(format));
+@@ -373,7 +399,8 @@ venc_s_selection(struct file *file, void *fh, struct v4l2_selection *s)
+ 		return -EINVAL;
+ 
+ 	/* The firmware fails fatally below its minimum */
+-	s->r.width = max(ALIGN(s->r.width, 2), frame_width_min(inst));
++	s->r.width = max(ALIGN(s->r.width, 2),
++			    venc_width_min(inst, inst->fmt_cap->pixfmt));
+ 	s->r.height = max(ALIGN(s->r.height, 2), frame_height_min(inst));
+ 
+ 	switch (s->target) {
+@@ -457,7 +484,7 @@ static int venc_enum_framesizes(struct file *file, void *fh,
+ 	if (fsize->index)
+ 		return -EINVAL;
+ 
+-	fsize->stepwise.min_width = frame_width_min(inst);
++	fsize->stepwise.min_width = venc_width_min(inst, fsize->pixel_format);
+ 	fsize->stepwise.max_width = frame_width_max(inst);
+ 	fsize->stepwise.step_width = frame_width_step(inst);
+ 	fsize->stepwise.min_height = frame_height_min(inst);
+@@ -492,7 +519,7 @@ static int venc_enum_frameintervals(struct file *file, void *fh,
+ 		return -EINVAL;
+ 
+ 	if (fival->width > frame_width_max(inst) ||
+-	    fival->width < frame_width_min(inst) ||
++	    fival->width < venc_width_min(inst, fival->pixel_format) ||
+ 	    fival->height > frame_height_max(inst) ||
+ 	    fival->height < frame_height_min(inst))
+ 		return -EINVAL;
+-- 
+2.47.3
+

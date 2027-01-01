@@ -67,6 +67,9 @@ Measured with generated videos of 3 to 4 seconds, 1920x1080, one device:
 - Decoder and encoder share one video core. In v0.4.0 (kernel ck16) an encoder could stop when the decoder was
   switched off two seconds after its last use, then no codec worked until the next reboot. Patch 0024 fixes this:
   16 encodes with different delays and decoding while encoding ran without errors on one device.
+- The smallest width for encoding is 82 for H.264 and 162 for HEVC, the smallest height is 16. The firmware reports 82
+  for all codecs and fails below these limits. With patches 0025 and 0026 the driver uses the smallest possible size
+  instead, so the video gets a border.
 - The other formats that the firmware offers (VP8, VP9, MPEG-2, MPEG-4, VC-1, H.263) are untested.
 
 ## GPIOs
